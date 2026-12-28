@@ -11,6 +11,10 @@ internal object BrowserAuthUrl {
     private const val MAX_TICKET_LENGTH = 2_048
     private val navigationDomains = listOf("battle.net", "blizzard.com", "battlenet.com.cn", "blizzard.cn")
 
+    // NetEase runs China's Battle.net sign-in. account.battlenet.com.cn/login/ posts to /login/signin/ntes and the
+    // main frame is redirected to NetEase's account OAuth page (oauth.g.mkey.163.com). Allowed for China only.
+    private val chinaAuthDomains = listOf("163.com", "netease.com")
+
     // Exact HTTPS auth hosts for Battle.net's third-party sign-in providers (Google, Apple, Discord, Facebook,
     // Microsoft/Xbox, Nintendo, PlayStation, Steam). Exact host match only — never wildcard subdomains.
     private val thirdPartyAuthHosts = setOf(
@@ -51,8 +55,15 @@ internal object BrowserAuthUrl {
         navigationDomains.any { belongsTo(host, it) }
     } == true
 
-    fun isNavigationUrl(value: String): Boolean = httpsHost(value)?.let { host ->
-        navigationDomains.any { belongsTo(host, it) } || host in thirdPartyAuthHosts
+    /** A China login starts under battlenet.com.cn; only then may the page hand over to NetEase's account hosts. */
+    fun isChinaLogin(value: String): Boolean = httpsHost(value)?.let { host ->
+        belongsTo(host, "battlenet.com.cn") || belongsTo(host, "blizzard.cn")
+    } == true
+
+    fun isNavigationUrl(value: String, china: Boolean = false): Boolean = httpsHost(value)?.let { host ->
+        navigationDomains.any { belongsTo(host, it) } ||
+            (china && chinaAuthDomains.any { belongsTo(host, it) }) ||
+            host in thirdPartyAuthHosts
     } == true
 
     /** Whether [address] is Battle.net's login [step] page (`/login/authenticator`, `/login/en-us/password`, ...). */

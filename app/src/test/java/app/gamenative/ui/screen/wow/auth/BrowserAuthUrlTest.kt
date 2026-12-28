@@ -75,6 +75,31 @@ class BrowserAuthUrlTest {
     }
 
     @Test
+    fun acceptsNetEaseSignInHostsOnlyForChinaLogin() {
+        assertTrue(BrowserAuthUrl.isChinaLogin("https://account.battlenet.com.cn/login/?externalChallenge=login&app=wow"))
+        assertFalse(BrowserAuthUrl.isChinaLogin("https://eu.battle.net/login/en/?app=wow"))
+        // Clicking 登录或注册 on the China page redirects the main frame to NetEase's account OAuth page.
+        listOf(
+            "https://oauth.g.mkey.163.com/oauth/oauth_page?client_id=ld12&redirect_uri=https%3A%2F%2Faccount.battlenet.com.cn",
+            "https://oauth.g.mkey.163.com/oauth-front/?client_id=ld12",
+            "https://dl.reg.163.com/webzj/v1/index.html",
+            "https://passport.163.com/login",
+        ).forEach { url ->
+            assertTrue(url, BrowserAuthUrl.isNavigationUrl(url, china = true))
+            assertFalse(url, BrowserAuthUrl.isNavigationUrl(url))
+            assertFalse(url, BrowserAuthUrl.isInitialUrl(url))
+        }
+        // Still only HTTPS on the default port and only under the NetEase domains themselves.
+        listOf(
+            "http://oauth.g.mkey.163.com/oauth/oauth_page",
+            "https://oauth.g.mkey.163.com:8443/oauth/oauth_page",
+            "https://163.com.evil.example/login",
+            "https://evil163.com/login",
+            "https://user@oauth.g.mkey.163.com/oauth",
+        ).forEach { assertFalse(it, BrowserAuthUrl.isNavigationUrl(it, china = true)) }
+    }
+
+    @Test
     fun recognizesLoginStepsWithOrWithoutLocale() {
         assertTrue(BrowserAuthUrl.isLoginStep("https://eu.account.battle.net/login/authenticator", "authenticator"))
         assertTrue(BrowserAuthUrl.isLoginStep("https://eu.account.battle.net/login/en-us/authenticator", "authenticator"))
