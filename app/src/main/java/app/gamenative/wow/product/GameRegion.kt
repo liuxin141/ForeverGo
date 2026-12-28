@@ -37,6 +37,11 @@ object GameRegions {
     @Volatile
     var chosen: GameRegion? = null
 
+    /** True once [chosen] came from a saved player choice rather than this build's China default. */
+    @Volatile
+    var chosenByPlayer = false
+        internal set
+
     /** The region in effect for an install whose `.build.info` Branch is [branch]. */
     fun effective(branch: String?): GameRegion = chosen ?: GameRegion.fromCode(branch) ?: GameRegion.US
 
@@ -54,12 +59,22 @@ object GameRegions {
 
     fun load(context: Context) {
         // This fork is built for China's Battle.net: default to CN until the player picks another region.
-        chosen = GameRegion.fromCode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
-            ?: GameRegion.CN
+        val saved = GameRegion.fromCode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+        chosenByPlayer = saved != null
+        chosen = saved ?: GameRegion.CN
     }
+
+    /**
+     * The region the player actually saved, or null while only this build's China default applies. [chosen] can hold a
+     * default that was never picked, so a decision about which client an install already has must ask this instead
+     * (see [app.gamenative.wow.product.exeName]).
+     */
+    fun saved(context: Context): GameRegion? =
+        GameRegion.fromCode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
     fun save(context: Context, region: GameRegion) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, region.code).apply()
+        chosenByPlayer = true
         chosen = region
     }
 }
