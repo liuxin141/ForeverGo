@@ -1,6 +1,8 @@
 package app.gamenative.wow.install
 
 import app.gamenative.wow.product.BuildInfo
+import app.gamenative.wow.product.GameRegion
+import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.WowProduct
 import app.gamenative.wow.product.detectProduct
 import app.gamenative.wow.tact.TactFixtures
@@ -233,6 +235,65 @@ class GameInstallerTest {
             GameInstaller.regionTags("Windows arm64 US? acct-USA? geoip-US? enUS speech?:Windows arm64 US? enUS text?", "tw"),
         )
         assertEquals("Windows arm64 EU? enUS speech?", GameInstaller.regionTags("Windows arm64 EU? enUS speech?", "eu"))
+    }
+
+    @Test
+    fun regionTagsHandleChinasAccountTag() {
+        val us = "Windows arm64 US? acct-USA? geoip-US? enUS speech?:Windows arm64 US? enUS text?"
+        assertEquals(
+            "Windows arm64 CN? acct-CHN? geoip-CN? enUS speech?:Windows arm64 CN? enUS text?",
+            GameInstaller.regionTags(us, "cn"),
+        )
+        val cn = "Windows x86_64 CN? acct-CHN? geoip-CN? zhCN speech?:Windows x86_64 CN? zhCN text?"
+        assertEquals(
+            "Windows x86_64 US? acct-USA? geoip-US? zhCN speech?:Windows x86_64 US? zhCN text?",
+            GameInstaller.regionTags(cn, "us"),
+        )
+    }
+
+    @Test
+    fun platformTagsFollowTheClientArchitecture() {
+        val us = "Windows arm64 US? acct-USA? geoip-US? enUS speech?:Windows arm64 US? enUS text?"
+        assertEquals(
+            "Windows x86_64 US? acct-USA? geoip-US? enUS speech?:Windows x86_64 US? enUS text?",
+            GameInstaller.platformTags(us, "x86_64"),
+        )
+        assertEquals(us, GameInstaller.platformTags(us, "arm64"))
+    }
+
+    @Test
+    fun switchingToChinaAlsoMovesThePlatformTag() {
+        val usTags = "Windows arm64 US? acct-USA? geoip-US? enUS speech?:Windows arm64 US? enUS text?"
+        val toChina = installer().movedRegion(mapOf("Branch" to "us", "Tags" to usTags), InstallRequest(root, WowProduct.FOREVER, region = "cn"))
+        assertEquals("cn", toChina["Branch"])
+        assertEquals("Windows x86_64 CN? acct-CHN? geoip-CN? enUS speech?:Windows x86_64 CN? enUS text?", toChina["Tags"])
+        val cnTags = "Windows x86_64 CN? acct-CHN? geoip-CN? enUS speech?:Windows x86_64 CN? enUS text?"
+        val backToUs = installer().movedRegion(mapOf("Branch" to "cn", "Tags" to cnTags), InstallRequest(root, WowProduct.FOREVER, region = "us"))
+        assertEquals("us", backToUs["Branch"])
+        assertEquals(usTags, backToUs["Tags"])
+        // Nothing moved: no tags are rewritten.
+        assertTrue(installer().movedRegion(mapOf("Branch" to "us", "Tags" to usTags), InstallRequest(root, WowProduct.FOREVER)).isEmpty())
+    }
+
+    @Test
+    fun chinaInstallsTheX64ClientWhateverTheCallerAskedFor() {
+        assertEquals("arm64", InstallRequest(root, WowProduct.FOREVER).arch)
+        assertEquals("x86_64", InstallRequest(root, WowProduct.FOREVER, region = "cn").arch)
+        File(root, ".build.info").writeText(
+            BuildInfo(GameInstaller.BUILD_INFO_HEADER, listOf(mapOf("Branch" to "cn", "Active" to "1", "Tags" to "Windows x86_64 CN? acct-CHN? geoip-CN? zhCN speech?:Windows x86_64 CN? zhCN text?", "Version" to "1", "Product" to "wowf"))).serialize(),
+        )
+        try {
+            GameRegions.chosen = GameRegion.US
+            val us = InstallRequest(root, WowProduct.FOREVER).keepingInstallRegion()
+            assertEquals("us", us.region)
+            assertEquals("arm64", us.arch)
+            GameRegions.chosen = GameRegion.CN
+            val cn = InstallRequest(root, WowProduct.FOREVER).keepingInstallRegion()
+            assertEquals("cn", cn.region)
+            assertEquals("x86_64", cn.arch)
+        } finally {
+            GameRegions.chosen = null
+        }
     }
 
     @Test

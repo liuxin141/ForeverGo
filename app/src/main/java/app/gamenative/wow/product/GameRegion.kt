@@ -23,6 +23,9 @@ enum class GameRegion(val code: String, val label: String, val portal: String = 
     }
 }
 
+/** The client architecture [region] ships: China only has the x86_64 Wow.exe, every other region the ARM64 client. */
+fun clientArch(region: String): String = if (region.equals(GameRegion.CN.code, ignoreCase = true)) "x86_64" else "arm64"
+
 /**
  * The region the player picked, saved in SharedPreferences. Until one is picked ([chosen] null) the
  * app keeps using each install's own region and leaves a hand-edited portal alone.

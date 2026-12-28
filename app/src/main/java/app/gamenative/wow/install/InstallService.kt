@@ -21,6 +21,7 @@ import app.gamenative.utils.LocaleHelper
 import app.gamenative.wow.product.GameInstall
 import app.gamenative.wow.product.InstallRegistry
 import app.gamenative.wow.product.WowProduct
+import app.gamenative.wow.product.clientArch
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +59,8 @@ object InstallController {
             .putExtra(InstallService.EXTRA_ROOT, req.root.absolutePath)
             .putExtra(InstallService.EXTRA_PRODUCT, req.product.code)
             .putExtra(InstallService.EXTRA_LOCALE, req.locale)
+            .putExtra(InstallService.EXTRA_REGION, req.region)
+            .putExtra(InstallService.EXTRA_ARCH, req.arch)
             .putExtra(InstallService.EXTRA_FULL, req.full)
         ContextCompat.startForegroundService(context, intent)
     }
@@ -126,7 +129,16 @@ class InstallService : Service() {
                     return START_NOT_STICKY
                 }
                 val locale = intent.getStringExtra(EXTRA_LOCALE) ?: "enUS"
-                startInstall(InstallRequest(File(root), product, locale, full = intent.getBooleanExtra(EXTRA_FULL, false)))
+                // The region and architecture picked in the setup must survive the trip through the service:
+                // China installs the x86_64 client from its own version service, not the US ARM64 one.
+                val region = intent.getStringExtra(EXTRA_REGION) ?: "us"
+                val arch = intent.getStringExtra(EXTRA_ARCH) ?: clientArch(region)
+                startInstall(
+                    InstallRequest(
+                        File(root), product, locale, region = region, arch = arch,
+                        full = intent.getBooleanExtra(EXTRA_FULL, false),
+                    ),
+                )
             }
             ACTION_PAUSE -> pause(null)
             ACTION_CANCEL -> {
@@ -294,6 +306,8 @@ class InstallService : Service() {
         const val EXTRA_ROOT = "root"
         const val EXTRA_PRODUCT = "product"
         const val EXTRA_LOCALE = "locale"
+        const val EXTRA_REGION = "region"
+        const val EXTRA_ARCH = "arch"
         const val EXTRA_FULL = "full"
         private const val CHANNEL = "installs"
         private const val NOTIFICATION_ID = 4101

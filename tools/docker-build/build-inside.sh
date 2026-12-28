@@ -12,8 +12,13 @@ chmod +x gradlew
 
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
 
-# github.com is not reachable from some build networks; gh-proxy mirrors release assets and the sha256 check still applies.
-export GITHUB_PROXY="${GITHUB_PROXY:-https://gh-proxy.com/}"
+# github.com is not reachable from some build networks; only then fall back to a mirror (the sha256 check still applies).
+# Set GITHUB_PROXY explicitly to force a mirror, or to "" to insist on a direct connection.
+if [ -z "${GITHUB_PROXY+x}" ]; then
+    if curl -fsS -m 6 -o /dev/null https://github.com/ 2>/dev/null; then GITHUB_PROXY=""
+    else GITHUB_PROXY="https://gh-proxy.com/"; fi
+fi
+export GITHUB_PROXY
 
 PROTON=app/src/main/assets/bundled_components/proton-11.0-3-arm64ec.wcp
 # The trim step rewrites the archive in place, so a repeat build restores the pristine copy first

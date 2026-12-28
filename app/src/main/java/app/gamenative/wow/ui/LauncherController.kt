@@ -314,7 +314,7 @@ class LauncherController(
         if (region != GameRegions.chosen) return
         versionStatus = status
         canConvertToLaunch = product == WowProduct.BETA &&
-            withContext(Dispatchers.IO) { runCatching { WowClientDownloader.isProductLive(WowProduct.FOREVER) }.getOrDefault(false) }
+            withContext(Dispatchers.IO) { runCatching { WowClientDownloader.isProductLive(WowProduct.FOREVER, region?.code ?: "us") }.getOrDefault(false) }
         isCheckingVersion = false
         versionChecked = true
     }

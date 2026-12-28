@@ -25,8 +25,9 @@ fi
 
 docker build -t "$image" "$repo/tools/docker-build"
 # Named volumes keep the Gradle cache and downloaded runtime components between runs.
+# Pass the build variant through: build-dev.sh [debug|release] (default debug).
 docker run --rm \
     -v "$repo:/src" \
     -v forevergo-gradle-cache:/gradle-cache \
     "$image" \
-    bash /src/tools/docker-build/build-inside.sh
+    bash /src/tools/docker-build/build-inside.sh "${1:-debug}"

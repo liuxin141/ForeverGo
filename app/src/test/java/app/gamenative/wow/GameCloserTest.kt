@@ -221,6 +221,21 @@ class GameCloserTest {
 
     private val game by lazy { File(app.cacheDir, "closing-game").apply { deleteRecursively() }.also { DebugReport.gameFolder = it } }
 
+    @Test
+    fun taskkillNamesTheClientTheInstallRuns() {
+        val root = File(app.cacheDir, "closer").apply { deleteRecursively(); mkdirs() }
+        val forever = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
+        // China's install has only Wow.exe (x86_64).
+        File(forever, "Wow.exe").writeText("x64")
+        assertEquals(listOf("Wow.exe"), GameCloser.exeNames(forever))
+        // A folder that holds both (switched from another region) still ends both processes.
+        File(forever, "Wow-arm64.exe").writeText("arm")
+        assertEquals(listOf("Wow-arm64.exe", "Wow.exe"), GameCloser.exeNames(forever))
+        // An unknown folder falls back to the WoW Forever names.
+        assertEquals(listOf("Wow-arm64.exe", "Wow.exe"), GameCloser.exeNames(File(root, "_other_").apply { mkdirs() }))
+        assertEquals(listOf("Wow-arm64.exe", "Wow.exe"), GameCloser.exeNames(null))
+    }
+
     private val loginFile by lazy {
         val root = File(app.cacheDir, "game").also { GamePath.save(app, it.path) }
         File(root, "${WowProduct.FOREVER.flavorDir}/login.txt").apply { parentFile?.mkdirs() }

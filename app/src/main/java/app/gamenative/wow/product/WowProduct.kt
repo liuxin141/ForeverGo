@@ -33,10 +33,14 @@ enum class WowProduct(
 fun detectProduct(root: File): WowProduct? = BuildInfo.read(root)?.products()?.firstOrNull()
 
 /**
- * The client executable this install actually has: the ARM64 one when present, else the x64 one.
- * The China client ships only `Wow.exe` (x86_64), so the launcher must accept either.
+ * The client executable this install actually has. The China client ships only `Wow.exe` (x86_64), so the region
+ * recorded in `.build.info` decides which one wins when a folder holds both (a folder switched from another region).
  */
 fun WowProduct.exeName(root: File): String? {
     val dir = File(root, flavorDir)
-    return listOf(armExe, x64Exe).firstOrNull { File(dir, it).isFile }
+    val row = BuildInfo.read(root)?.active(this)
+    val china = row?.get("Branch").equals("cn", ignoreCase = true) ||
+        row?.get("Tags").orEmpty().contains("x86_64", ignoreCase = true)
+    val order = if (china) listOf(x64Exe, armExe) else listOf(armExe, x64Exe)
+    return order.firstOrNull { File(dir, it).isFile }
 }

@@ -551,10 +551,10 @@ fun InstallStep(
         InstallController.start(context, req)
     }
 
-    LaunchedEffect(Unit) {
-        // The launch game; the beta only if Blizzard lists no launch build yet.
+    LaunchedEffect(region) {
+        // The launch game; the beta only if Blizzard lists no launch build yet for the region being installed.
         product = withContext(Dispatchers.IO) {
-            if (runCatching { WowClientDownloader.isProductLive(WowProduct.FOREVER) }.getOrDefault(false)) WowProduct.FOREVER else WowProduct.BETA
+            if (runCatching { WowClientDownloader.isProductLive(WowProduct.FOREVER, region.code) }.getOrDefault(false)) WowProduct.FOREVER else WowProduct.BETA
         }
     }
     LaunchedEffect(state) {

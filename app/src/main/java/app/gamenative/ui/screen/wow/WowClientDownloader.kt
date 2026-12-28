@@ -10,6 +10,7 @@ import app.gamenative.wow.product.BuildInfo
 import app.gamenative.wow.product.GameRegion
 import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.WowProduct
+import app.gamenative.wow.product.clientArch
 import app.gamenative.wow.product.detectProduct
 import app.gamenative.wow.tact.ArchiveIndex
 import app.gamenative.wow.tact.Blte
@@ -312,7 +313,7 @@ object WowClientDownloader {
     /** The China client is x86_64 only; every other region installs the ARM64 client. */
     private fun archFor(gameRoot: File, product: WowProduct): String {
         val branch = runCatching { activeBuild(File(gameRoot, BUILD_INFO), product)["Branch"] }.getOrNull()
-        return if (GameRegions.effective(branch) == GameRegion.CN) EXCLUDED_ARCH else PLATFORM_ARCH
+        return clientArch(GameRegions.effective(branch).code)
     }
 
     internal class ArchiveLocator(private val cdn: Cdn, private val gameRoot: File, private val archives: List<String>) {

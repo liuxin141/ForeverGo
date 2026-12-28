@@ -1,5 +1,7 @@
 package app.gamenative.wow.product
 
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -24,5 +26,31 @@ class WowProductTest {
         assertEquals("Wow-arm64.exe", WowProduct.FOREVER.armExe)
         assertEquals("_classic_beta_", WowProduct.BETA.flavorDir)
         assertEquals("WowB-ARM64.exe", WowProduct.BETA.armExe)
+    }
+
+    @Test
+    fun exeNameFollowsTheInstalledRegion() {
+        val root = Files.createTempDirectory("product").toFile()
+        val dir = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
+        File(dir, "Wow-arm64.exe").writeText("arm")
+        File(dir, "Wow.exe").writeText("x64")
+        // No .build.info yet: the ARM64 client wins as before.
+        assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
+        // A folder switched from the US to China holds both clients; the region decides which one launches.
+        File(root, ".build.info").writeText(
+            "Branch!STRING:0|Active!DEC:1|Tags!STRING:0|Product!STRING:0\n" +
+                "us|1|Windows arm64 US? acct-USA? geoip-US? enUS|wowf\n",
+        )
+        assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
+        File(root, ".build.info").writeText(
+            "Branch!STRING:0|Active!DEC:1|Tags!STRING:0|Product!STRING:0\n" +
+                "cn|1|Windows x86_64 CN? acct-CHN? geoip-CN? zhCN|wowf\n",
+        )
+        assertEquals("Wow.exe", WowProduct.FOREVER.exeName(root))
+        // China's install normally has only the x64 client.
+        File(dir, "Wow-arm64.exe").delete()
+        assertEquals("Wow.exe", WowProduct.FOREVER.exeName(root))
+        File(dir, "Wow.exe").delete()
+        assertNull(WowProduct.FOREVER.exeName(root))
     }
 }

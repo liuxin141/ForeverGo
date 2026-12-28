@@ -9,6 +9,7 @@ import app.gamenative.wow.product.BuildInfo
 import app.gamenative.wow.product.GameLanguages
 import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.WowProduct
+import app.gamenative.wow.product.clientArch
 import app.gamenative.wow.tact.ArchiveIndex
 import app.gamenative.wow.tact.Blte
 import app.gamenative.wow.tact.Cdn
@@ -37,8 +38,9 @@ data class InstallRequest(
     val root: File,
     val product: WowProduct,
     val locale: String = "enUS",
-    val arch: String = "arm64",
     val region: String = "us",
+    /** The client architecture [region] ships; China only has the x86_64 Wow.exe, so it isn't a free choice. */
+    val arch: String = clientArch(region),
     /** Download every file the game would otherwise stream, into its own storage, instead of installing. */
     val full: Boolean = false,
 )
@@ -335,15 +337,23 @@ class GameInstaller(
         if (!temp.renameTo(File(req.root, BuildInfo.FILE_NAME))) throw IOException("Couldn't write ${BuildInfo.FILE_NAME}")
     }
 
-    /** Branch and Tags for [row] moved to [req]'s region and language; empty when it's already on both. */
-    private fun movedRegion(row: Map<String, String>?, req: InstallRequest): Map<String, String> {
+    /** Branch and Tags for [row] moved to [req]'s region, language and client architecture; empty when all match. */
+    internal fun movedRegion(row: Map<String, String>?, req: InstallRequest): Map<String, String> {
         val branch = row?.get("Branch").orEmpty()
         val oldTags = row?.get("Tags")?.takeIf { it.isNotBlank() }
         val regionMoved = req.region.isNotBlank() && !branch.equals(req.region, ignoreCase = true)
         val localeMoved = oldTags != null && localeTags(oldTags, req.locale) != oldTags
-        if (!regionMoved && !localeMoved) return emptyMap()
-        val tags = oldTags?.let { localeTags(if (regionMoved) regionTags(it, req.region) else it, req.locale) } ?: tags(req)
-        return if (regionMoved) mapOf("Branch" to req.region, "Tags" to tags) else mapOf("Tags" to tags)
+        // China's client is x86_64 only, so moving there must not leave the ARM64 platform tag behind.
+        val platformMoved = oldTags != null && platformTags(oldTags, req.arch) != oldTags
+        if (!regionMoved && !localeMoved && !platformMoved) return emptyMap()
+        val tags = oldTags?.let { old ->
+            val moved = if (regionMoved) regionTags(old, req.region) else old
+            localeTags(platformTags(moved, req.arch), req.locale)
+        } ?: tags(req)
+        return buildMap {
+            if (regionMoved) put("Branch", req.region)
+            put("Tags", tags)
+        }
     }
 
     private fun tags(req: InstallRequest): String {
@@ -381,9 +391,21 @@ class GameInstaller(
 
         // The region parts of Tags: "EU?", "acct-EUA?", "geoip-EU?".
         private val REGION_TAG = Regex("""(?<=^|[\s:-])[A-Z]{2}(?=A?\?)""")
+        private val ACCOUNT_CN_TAG = Regex("""acct-(?:CHN|CN|CNA)\?""")
 
         /** [tags] with every region part set to [region], everything else (platform, language) unchanged. */
-        internal fun regionTags(tags: String, region: String): String = tags.replace(REGION_TAG, region.uppercase())
+        internal fun regionTags(tags: String, region: String): String {
+            val replaced = tags.replace(REGION_TAG, region.uppercase())
+            // China's own client tags its account region acct-CHN?, not the acct-<region>A? the other regions use.
+            val account = if (region.equals("cn", ignoreCase = true)) "acct-CHN?" else "acct-${region.uppercase()}A?"
+            return replaced.replace(ACCOUNT_CN_TAG, account)
+        }
+
+        private val PLATFORM_TAG = Regex("""(?<=^|[\s:])Windows [A-Za-z0-9_]+(?=[\s:])""")
+
+        /** [tags] with the Windows platform part set to [arch] (`Windows arm64` / `Windows x86_64`). */
+        internal fun platformTags(tags: String, arch: String): String =
+            if (arch.isBlank()) tags else tags.replace(PLATFORM_TAG, "Windows $arch")
 
         private val LOCALE_TAG = Regex("""(?<=^|[\s:])[a-z]{2}[A-Z]{2}(?=[\s:]|$)""")
 
@@ -406,7 +428,7 @@ internal fun InstallRequest.keepingInstallRegion(): InstallRequest {
     val locale = GameLanguages.chosen?.code ?: tags.firstOrNull { Regex("[a-z]{2}[A-Z]{2}").matches(it) } ?: locale
     val region = GameRegions.chosen?.code ?: row["Branch"]?.takeIf { it.length == 2 } ?: region
     // The China client ships only the x86_64 Wow.exe; every other region installs the ARM64 client.
-    val arch = if (region.equals("cn", ignoreCase = true)) "x86_64" else arch
+    val arch = clientArch(region)
     return copy(locale = locale, region = region, arch = arch)
 }
 

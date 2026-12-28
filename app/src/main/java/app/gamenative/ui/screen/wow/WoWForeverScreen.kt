@@ -443,7 +443,7 @@ internal suspend fun prepareLaunch(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (product.exeName(gameRoot) == null) throw IllegalStateException("Couldn't download ${product.armExe}: ${e.message}", e)
+            if (product.exeName(gameRoot) == null) throw IllegalStateException("Couldn't download ${product.armExe} or ${product.x64Exe}: ${e.message}", e)
             Timber.w(e, "Client update check failed, launching the existing client")
         }
     }
