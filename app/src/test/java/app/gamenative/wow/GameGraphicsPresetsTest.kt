@@ -191,6 +191,14 @@ class GameGraphicsPresetsTest {
         }
     }
 
+    /** Root ignores a read-only directory, so the write-failure cases only mean something for a normal user. */
+    private fun assumeWritableIsDenied(dir: File) {
+        org.junit.Assume.assumeFalse(
+            "running as root: directory permissions are not enforced",
+            dir.setWritable(false) && dir.canWrite(),
+        )
+    }
+
     private fun withConfig(text: String = "SET portal \"EU\"\nSET RenderScale \"1\"\n", test: (app: Application, root: File, config: File) -> Unit) {
         val root = createTempDirectory("forevergo-preset").toFile()
         val config = File(root, "${WowProduct.FOREVER.flavorDir}/WTF/Config.wtf").apply { parentFile?.mkdirs(); writeText(text) }
@@ -204,7 +212,7 @@ class GameGraphicsPresetsTest {
 
     @Test
     fun aFailedWriteIsNotRecordedAndKeepsTheConfig() = withConfig { app, root, config ->
-        config.parentFile?.setWritable(false)
+        config.parentFile?.let(::assumeWritableIsDenied)
         assertEquals(GameGraphicsPresets.Result.FAILED, GameGraphicsPresets.apply(app, root, WowProduct.FOREVER, GraphicsPreset.MEDIUM))
         assertNull(GameGraphicsPresets.lastApplied(app))
         assertEquals("SET portal \"EU\"\nSET RenderScale \"1\"\n", config.readText())
@@ -222,7 +230,7 @@ class GameGraphicsPresetsTest {
         assertEquals(before, config.readText())
 
         // A write that fails at the start is tried again at the next one.
-        config.parentFile?.setWritable(false)
+        config.parentFile?.let(::assumeWritableIsDenied)
         assertEquals(GameGraphicsPresets.Result.FAILED, GameGraphicsPresets.applyPendingIfAny(app, root, WowProduct.FOREVER))
         config.parentFile?.setWritable(true)
         assertEquals(GameGraphicsPresets.Result.APPLIED, GameGraphicsPresets.applyPendingIfAny(app, root, WowProduct.FOREVER))

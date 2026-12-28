@@ -29,6 +29,8 @@ import app.gamenative.wow.product.RenderSizes
 import app.gamenative.wow.product.WowProduct
 import java.io.File
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import org.junit.After
@@ -224,7 +226,8 @@ class StartupDecisionTest {
     @Test
     fun firstPlayAppliesTheSmoothPresetWithoutPrompting() {
         forgetPresetPrompt()
-        val launcher = launcherWithGame()
+        // A real dispatcher: the preset is applied from a coroutine, which a virtual-time TestScope never runs.
+        val launcher = launcherWithGame(CoroutineScope(Dispatchers.Unconfined))
         launcher.launchGame(confirmedUnsupported = true, confirmedLowRam = true, confirmedRestart = true)
         val giveUp = System.currentTimeMillis() + 5_000
         while (GameGraphicsPresets.lastApplied(context) == null && System.currentTimeMillis() < giveUp) Thread.sleep(20)
@@ -375,7 +378,8 @@ class StartupDecisionTest {
     }
 
     // The test scope never runs the preparation itself: only whether a start is accepted matters here.
-    private fun launcherWithGame() = installFakeGame(context).let { LauncherController(context, TestScope()) {} }
+    private fun launcherWithGame(scope: CoroutineScope = TestScope()) =
+        installFakeGame(context).let { LauncherController(context, scope) {} }
 
     /** The start and its splash have to agree. */
     private fun assertStarts(expected: Boolean, gpu: GpuProfile = GpuProfile.ADRENO_740) {
