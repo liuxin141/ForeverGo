@@ -3,9 +3,12 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$REPO_DIR/app/src/main/assets/bundled_components"
-RELEASE_URL="${COMPONENTS_URL:-https://github.com/jaredgei/wow-forever-android/releases/download/components-v1}"
-DRIVERS_URL="${DRIVERS_URL:-https://github.com/racha/ForeverGo/releases/download/components-v2}"
-PROTON_URL="${PROTON_URL:-https://github.com/GameNative/proton-wine/releases/download/proton-11.0-3-20261221}"
+# Optional GitHub mirror prefix (e.g. https://gh-proxy.com/) for networks that can't reach github.com directly.
+# Every file is still checked against tools/components.sha256 below.
+GH="${GITHUB_PROXY:-}"
+RELEASE_URL="${COMPONENTS_URL:-${GH}https://github.com/jaredgei/wow-forever-android/releases/download/components-v1}"
+DRIVERS_URL="${DRIVERS_URL:-${GH}https://github.com/racha/ForeverGo/releases/download/components-v2}"
+PROTON_URL="${PROTON_URL:-${GH}https://github.com/GameNative/proton-wine/releases/download/proton-11.0-3-20261221}"
 FILES=(
     proton-11.0-3-arm64ec.wcp
     dxvk-2.4.1-wow-aarch64-test.wcp
@@ -32,7 +35,7 @@ for f in "${FILES[@]}"; do
         elif [[ "$f" == proton-11.0-3-* ]]; then
             curl -fL --retry 3 -o "$DEST/$f.part" "$PROTON_URL/$f"
         elif [[ "$f" == mali-panvk-* ]]; then
-            curl -fL --retry 3 -o "$DEST/$f.part" "https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/$f"
+            curl -fL --retry 3 -o "$DEST/$f.part" "${GH}https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/$f"
         elif [[ "$f" == turnip-* || "$f" == dxvk-*-vkcache*.wcp || "$f" == dxvk-*-powervr*.wcp ]]; then
             # ForeverGo's own patched builds live on the components-v2 pre-release, not upstream's.
             curl -fL --retry 3 -o "$DEST/$f.part" "$DRIVERS_URL/$f"

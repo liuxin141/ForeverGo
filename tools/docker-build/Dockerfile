@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/llvm-mingw/bin:/usr/lib/jvm/java-21-openjdk-amd64/bin:$PATH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        openjdk-21-jdk-headless git curl ca-certificates unzip xz-utils python3 perl zstd lua5.4 file \
+        openjdk-21-jdk-headless git curl ca-certificates unzip xz-utils python3 perl zstd lua5.4 file gcc libc6-dev \
     && ln -sf /usr/bin/lua5.4 /usr/bin/lua \
     && rm -rf /var/lib/apt/lists/*
 
@@ -26,8 +26,10 @@ RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
     && rm -rf "$ANDROID_HOME/.temp" "$ANDROID_HOME/.downloadIntermediates"
 
 # LLVM-MinGW (UCRT), same release and hash as the release workflow, for wow-session-bridge.exe.
+# The tarball is downloaded on the host by tools/docker-build/build-dev.sh (github.com is often unreachable
+# inside Docker), copied in here, and still checked against the pinned sha256.
+COPY llvm-mingw.tar.xz /tmp/llvm-mingw.tar.xz
 RUN cd /tmp \
-    && curl -fsSL --retry 3 -o llvm-mingw.tar.xz "https://github.com/mstorsjo/llvm-mingw/releases/download/20261104/$LLVM_MINGW.tar.xz" \
     && echo "919380403de87dca3c581c2053230cd298af5e891286628ba0613b7fed370926  llvm-mingw.tar.xz" | sha256sum -c - \
     && tar -xJf llvm-mingw.tar.xz -C /opt \
     && mv "/opt/$LLVM_MINGW" /opt/llvm-mingw \

@@ -94,3 +94,7 @@ app/src/main/assets/wow-session-bridge.exe
 # Renderer build sources fetched by tools/fetch_renderer_sources.sh
 app/src/main/cpp/extras/adrenotools/
 app/src/main/cpp/lsfg-vk-android/
+
+# Docker build inputs (downloaded on the host)
+tools/docker-build/llvm-mingw.tar.xz
+tools/docker-build/llvm-mingw.tar.xz.part
