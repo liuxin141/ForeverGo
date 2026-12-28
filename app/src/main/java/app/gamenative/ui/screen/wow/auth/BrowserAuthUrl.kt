@@ -42,7 +42,10 @@ internal object BrowserAuthUrl {
         "login.steampowered.com",
     )
 
-    fun isInitialUrl(value: String): Boolean = httpsHost(value)?.let { belongsTo(it, "battle.net") } == true
+    // Global regions open *.battle.net; China opens account.battlenet.com.cn.
+    fun isInitialUrl(value: String): Boolean = httpsHost(value)?.let { host ->
+        belongsTo(host, "battle.net") || belongsTo(host, "battlenet.com.cn")
+    } == true
 
     private fun isBlizzardUrl(value: String): Boolean = httpsHost(value)?.let { host ->
         navigationDomains.any { belongsTo(host, it) }

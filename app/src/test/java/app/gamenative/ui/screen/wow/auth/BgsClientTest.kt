@@ -13,7 +13,8 @@ import org.junit.Test
 
 class BgsClientTest {
     @Test fun onlyAcceptsHttpsBattleNetSignInUrls() {
-        listOf("https://eu.battle.net/login/en/?x=1", "https://battle.net:443/login").forEach {
+        listOf("https://eu.battle.net/login/en/?x=1", "https://battle.net:443/login",
+            "https://account.battlenet.com.cn/login/?externalChallenge=login&app=wow").forEach {
             assertTrue(BgsClient.isTrustedSignInUrl(it))
         }
         listOf("http://eu.battle.net/login", "https://battle.net.evil.example/login",

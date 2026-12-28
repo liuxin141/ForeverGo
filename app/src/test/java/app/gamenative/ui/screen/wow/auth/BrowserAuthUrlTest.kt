@@ -11,6 +11,7 @@ class BrowserAuthUrlTest {
     fun acceptsOnlyBattleNetHttpsChallenges() {
         assertTrue(BrowserAuthUrl.isInitialUrl("https://eu.battle.net/login/en/?app=wow"))
         assertTrue(BrowserAuthUrl.isInitialUrl("https://BATTLE.NET:443/login"))
+        assertTrue(BrowserAuthUrl.isInitialUrl("https://account.battlenet.com.cn/login/?externalChallenge=login&app=wow"))
         listOf(
             "http://eu.battle.net/login",
             "https://battle.net.evil.example/login",

@@ -263,7 +263,8 @@ class BgsClient internal constructor(
             val parsed = URI(url)
             val host = parsed.host?.lowercase(Locale.ROOT)
             parsed.scheme == "https" && parsed.rawUserInfo == null && parsed.port in listOf(-1, 443) &&
-                host != null && (host == "battle.net" || host.endsWith(".battle.net")) &&
+                // Global regions return *.battle.net; China returns account.battlenet.com.cn.
+                host != null && listOf("battle.net", "battlenet.com.cn").any { host == it || host.endsWith(".$it") } &&
                 parsed.rawFragment == null
         } catch (_: Exception) {
             false
@@ -283,7 +284,7 @@ private class TlsBgsTransport(private val host: String) : BgsTransport {
     @Volatile private var closed = false
 
     init {
-        require(Regex("[A-Za-z0-9.-]+\\.battle\\.net").matches(host)) { "Unsupported Battle.net endpoint." }
+        require(Regex("[A-Za-z0-9.-]+\\.(?:battle\\.net|battlenet\\.com\\.cn)").matches(host)) { "Unsupported Battle.net endpoint." }
     }
 
     override fun connect() {
