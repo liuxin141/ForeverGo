@@ -408,9 +408,14 @@ class LauncherController(
         val root = gamePath.takeIf { it.isNotBlank() }?.let(::File)
         // Without storage access an existing Config.wtf can't be seen; the access question below comes first then.
         if (!confirmedPreset && files.hasStorageAccess && GameGraphicsPresets.shouldPromptOnLaunch(context, root, product)) {
-            onPreparation(null, -1f)
-            PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
-            showPresetPrompt = true
+            // Default to the smooth preset on first launch; apply() queues it when Config.wtf doesn't exist yet,
+            // and prepareLaunch() writes it before the game starts. Settings can still pick another preset.
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    GameGraphicsPresets.apply(context, root, product, GameGraphicsPresets.DEFAULT_PRESET)
+                }
+                launchGame(confirmedUnsupported = true, confirmedLowRam = true, confirmedPreset = true)
+            }
             return
         }
         if (!confirmedRestart && DeviceClock.needsRestart(SystemClock.elapsedRealtime())) {
@@ -806,7 +811,8 @@ internal fun keepLauncherOpen(gpu: GpuProfile, wrapper: GraphicsWrapper, driver:
 internal fun waitsForPlayer(context: Context, product: WowProduct?, gpu: GpuProfile, recoveryPending: Boolean): Boolean =
     recoveryPending || !gpu.supported || DebugLog.isEnabled(context) || asksForSignIn(context, product) ||
         GameSessionService.notificationPromptPending(context) || DeviceClock.needsRestart(SystemClock.elapsedRealtime()) ||
-        DeviceMemory.warns(context) || GameGraphicsPresets.shouldPromptOnLaunch(context, File(GamePath.load(context)), product) ||
+        // The smooth preset is applied automatically when Play is pressed, so it never waits on a prompt.
+        DeviceMemory.warns(context) ||
         (keepLauncherOpen(gpu, WrapperSettings.chosen(context), GraphicsDrivers.chosen(context), GraphicsTuning.snapshot(context).isNotEmpty()) &&
             !GraphicsRecovery.hasWorked(context))
 

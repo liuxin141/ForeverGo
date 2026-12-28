@@ -53,7 +53,9 @@ object GameRegions {
         GameRegion.entries.firstOrNull { it != GameRegion.TW && it.portal.equals(portal, ignoreCase = true) }
 
     fun load(context: Context) {
+        // This fork is built for China's Battle.net: default to CN until the player picks another region.
         chosen = GameRegion.fromCode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+            ?: GameRegion.CN
     }
 
     fun save(context: Context, region: GameRegion) {

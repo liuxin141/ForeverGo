@@ -113,6 +113,9 @@ enum class GraphicsPreset(
 }
 
 object GameGraphicsPresets {
+    /** This build defaults to the smooth (Fast) preset on every device; Settings can still pick any tier. */
+    val DEFAULT_PRESET: GraphicsPreset = GraphicsPreset.MINIMUM
+
     private const val SMART_GRAPHICS = "ForeverSmartGraphics"
     private const val PREFS = "wow_settings"
     private const val KEY_PROMPT_SEEN = "graphics_preset_prompt_seen"

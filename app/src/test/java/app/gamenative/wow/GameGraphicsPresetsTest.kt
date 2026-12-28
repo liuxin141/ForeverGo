@@ -3,6 +3,8 @@ package app.gamenative.wow
 import android.app.Application
 import app.gamenative.ui.screen.wow.GpuProfile
 import app.gamenative.ui.screen.wow.buildConfigWtf
+import app.gamenative.wow.product.GameRegion
+import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.RenderSize
 import app.gamenative.wow.product.RenderSizes
 import app.gamenative.wow.product.WowProduct
@@ -21,6 +23,21 @@ import kotlin.io.path.createTempDirectory
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
 class GameGraphicsPresetsTest {
+
+    @Test
+    fun defaultsToSmoothPresetAndChinaRegion() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("wow_settings", 0)
+        prefs.edit().clear().commit()
+        assertEquals(GraphicsPreset.MINIMUM, GameGraphicsPresets.DEFAULT_PRESET)
+        GameRegions.load(app)
+        assertEquals(GameRegion.CN, GameRegions.chosen)
+        // A region the player explicitly picked still wins.
+        prefs.edit().putString("region", "eu").commit()
+        GameRegions.load(app)
+        assertEquals(GameRegion.EU, GameRegions.chosen)
+        GameRegions.chosen = null
+    }
 
     @Test
     fun recommendsMinimumFor8GbOrLessAndNonAdrenoAndLowFor12GbPlusAdreno() {

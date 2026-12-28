@@ -16,6 +16,7 @@ import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import app.gamenative.wow.EXITS_BEFORE_RECOVERY
 import app.gamenative.wow.GameCloser
 import app.gamenative.wow.GameGraphicsPresets
+import app.gamenative.wow.GraphicsPreset
 import app.gamenative.wow.product.DeviceMemory
 import app.gamenative.wow.GraphicsOption
 import app.gamenative.wow.GraphicsRecovery
@@ -209,17 +210,26 @@ class StartupDecisionTest {
     }
 
     @Test
-    fun waitsWherePlayWouldWarnAboutMemoryOrAskForAPreset() {
+    fun waitsWherePlayWouldWarnAboutMemoryAndDefaultsThePreset() {
         setRam(5)
         assertStarts(false)
         DeviceMemory.dismissWarning(context)
         assertStarts(true)
 
+        // The smooth preset is applied automatically on first Play, so it never waits on a prompt.
         forgetPresetPrompt()
-        assertStarts(false)
-        File(context.filesDir, "WoW Forever/${WowProduct.FOREVER.flavorDir}/WTF").mkdirs()
-        File(context.filesDir, "WoW Forever/${WowProduct.FOREVER.flavorDir}/WTF/Config.wtf").writeText("SET portal \"EU\"")
         assertStarts(true)
+    }
+
+    @Test
+    fun firstPlayAppliesTheSmoothPresetWithoutPrompting() {
+        forgetPresetPrompt()
+        val launcher = launcherWithGame()
+        launcher.launchGame(confirmedUnsupported = true, confirmedLowRam = true, confirmedRestart = true)
+        val giveUp = System.currentTimeMillis() + 5_000
+        while (GameGraphicsPresets.lastApplied(context) == null && System.currentTimeMillis() < giveUp) Thread.sleep(20)
+        assertEquals(GraphicsPreset.MINIMUM, GameGraphicsPresets.lastApplied(context))
+        assertFalse(launcher.showPresetPrompt)
     }
 
     @Test
@@ -260,10 +270,7 @@ class StartupDecisionTest {
         launcher.launchGame(confirmedUnsupported = true)
         assertEquals(listOf("memory"), asked())
         launcher.lowRamWarningGb = null
-        launcher.launchGame(confirmedUnsupported = true, confirmedLowRam = true)
-        assertEquals(listOf("preset"), asked())
-        launcher.showPresetPrompt = false
-        launcher.skipGraphicsPresetAndLaunch()
+        launcher.launchGame(confirmedUnsupported = true, confirmedLowRam = true, confirmedPreset = true)
         assertEquals(listOf("restart"), asked())
         launcher.restartWarningDays = null
         assertEquals("closing a question starts nothing", emptyList<String>(), asked())
