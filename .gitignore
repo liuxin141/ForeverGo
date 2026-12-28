@@ -98,3 +98,6 @@ app/src/main/cpp/lsfg-vk-android/
 # Docker build inputs (downloaded on the host)
 tools/docker-build/llvm-mingw.tar.xz
 tools/docker-build/llvm-mingw.tar.xz.part
+
+# Pristine Proton backup used by tools/docker-build/build-inside.sh (not part of the app)
+tools/docker-build/cache/

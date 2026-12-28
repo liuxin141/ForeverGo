@@ -17,14 +17,17 @@ export GITHUB_PROXY="${GITHUB_PROXY:-https://gh-proxy.com/}"
 
 PROTON=app/src/main/assets/bundled_components/proton-11.0-3-arm64ec.wcp
 # The trim step rewrites the archive in place, so a repeat build restores the pristine copy first
-# (its sha256 is checked by fetch_components.sh) and trims it again below.
-[ -s "$PROTON.orig" ] && cp -f "$PROTON.orig" "$PROTON"
+# (its sha256 is checked by fetch_components.sh) and trims it again below. The copy lives outside
+# app/src/main/assets because Gradle packages everything in assets into the APK (about 118 MB).
+PRISTINE=tools/docker-build/cache/proton-11.0-3-arm64ec.wcp.orig
+rm -f "$PROTON.orig"
+[ -s "$PRISTINE" ] && cp -f "$PRISTINE" "$PROTON"
 
 echo "== fetch components =="
 bash tools/fetch_components.sh
 
 echo "== trim 32-bit Proton files =="
-[ -s "$PROTON.orig" ] || cp "$PROTON" "$PROTON.orig"
+[ -s "$PRISTINE" ] || { mkdir -p "$(dirname "$PRISTINE")"; cp "$PROTON" "$PRISTINE"; }
 python3 tools/trim_proton_i386.py "$PROTON"
 
 echo "== session bridge tests =="
@@ -35,11 +38,21 @@ sh tools/wow-session-bridge/build.sh aarch64-w64-mingw32-clang app/src/main/asse
 test -s app/src/main/assets/wow-session-bridge.exe
 
 echo "== assemble Dev APK =="
+# Everything under assets/ is packaged: drop stale backups or scratch files before Gradle runs.
+find app/src/main/assets -type f \( -name '*.orig' -o -name '*.part' -o -name '*.bak' -o -name '*~' \) -delete
+
+VARIANT="${1:-debug}"
+case "$VARIANT" in
+    debug) TASK=:app:assembleModernDebug; OUT=app/build/outputs/apk/modern/debug/app-modern-debug.apk ;;
+    release) TASK=:app:assembleModernRelease; OUT=app/build/outputs/apk/modern/release/app-modern-release.apk ;;
+    *) echo "usage: build-inside.sh [debug|release]" >&2; exit 2 ;;
+esac
+
 # services.gradle.org is unreachable here; fetch the same Gradle distribution from a mirror for this run only.
 WRAPPER=gradle/wrapper/gradle-wrapper.properties
 cp "$WRAPPER" "$WRAPPER.orig"
 trap 'mv -f "$WRAPPER.orig" "$WRAPPER" 2>/dev/null || true' EXIT
 sed -i 's#https\\://services.gradle.org/distributions/#https\\://mirrors.cloud.tencent.com/gradle/#' "$WRAPPER"
-./gradlew --no-daemon --no-watch-fs -Pdev :app:assembleModernDebug
+./gradlew --no-daemon --no-watch-fs -Pdev "$TASK"
 
-ls -lh app/build/outputs/apk/modern/debug/app-modern-debug.apk
+ls -lh "$OUT"
