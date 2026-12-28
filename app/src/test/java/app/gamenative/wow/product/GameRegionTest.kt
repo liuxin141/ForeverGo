@@ -16,7 +16,7 @@ class GameRegionTest {
     fun codesMapToRegions() {
         assertEquals(GameRegion.EU, GameRegion.fromCode("eu"))
         assertEquals(GameRegion.TW, GameRegion.fromCode("TW"))
-        assertNull(GameRegion.fromCode("cn"))
+        assertEquals(GameRegion.CN, GameRegion.fromCode("cn"))
         assertNull(GameRegion.fromCode(null))
     }
 

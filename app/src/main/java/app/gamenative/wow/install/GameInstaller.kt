@@ -135,10 +135,12 @@ class GameInstaller(
 ) {
     suspend fun plan(request: InstallRequest): InstallPlan = withContext(Dispatchers.IO) {
         val req = request.keepingInstallRegion()
-        val versions = Psv.parse(fetchText("$patchBase/${req.product.code}/versions"))
+        // China runs its own version service under battlenet.com.cn.
+        val base = if (req.region.equals("cn", ignoreCase = true)) "https://cn.version.battlenet.com.cn/v2/products" else patchBase
+        val versions = Psv.parse(fetchText("$base/${req.product.code}/versions"))
         val row = WowClientDownloader.regionRow(versions, "Region", req.region)
             ?: throw IOException("Blizzard's patch service has no build for ${req.product.code}")
-        val cdns = Psv.parse(fetchText("$patchBase/${req.product.code}/cdns"))
+        val cdns = Psv.parse(fetchText("$base/${req.product.code}/cdns"))
         val cdnRow = WowClientDownloader.regionRow(cdns, "Name", req.region) ?: throw IOException("No CDN listed")
         val cdn = Cdn(cdnRow.getValue("Hosts").split(" ").filter { it.isNotBlank() }, cdnRow.getValue("Path"), http, cdnScheme)
 
@@ -403,7 +405,9 @@ internal fun InstallRequest.keepingInstallRegion(): InstallRequest {
     // A language picked in Settings replaces the install's own, so a repair downloads it (#63).
     val locale = GameLanguages.chosen?.code ?: tags.firstOrNull { Regex("[a-z]{2}[A-Z]{2}").matches(it) } ?: locale
     val region = GameRegions.chosen?.code ?: row["Branch"]?.takeIf { it.length == 2 } ?: region
-    return copy(locale = locale, region = region)
+    // The China client ships only the x86_64 Wow.exe; every other region installs the ARM64 client.
+    val arch = if (region.equals("cn", ignoreCase = true)) "x86_64" else arch
+    return copy(locale = locale, region = region, arch = arch)
 }
 
 /**

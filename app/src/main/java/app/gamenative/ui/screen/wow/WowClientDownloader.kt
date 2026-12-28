@@ -7,6 +7,7 @@ import app.gamenative.wow.install.InstallRequest
 import app.gamenative.wow.install.keepingInstallRegion
 import app.gamenative.wow.install.selectFiles
 import app.gamenative.wow.product.BuildInfo
+import app.gamenative.wow.product.GameRegion
 import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.WowProduct
 import app.gamenative.wow.product.detectProduct
@@ -32,7 +33,10 @@ object WowClientDownloader {
     private const val PLATFORM_ARCH = "arm64"
     private const val EXCLUDED_ARCH = "x86_64"
     // Blizzard's HTTPS version service; it lists every region's build like the plain-HTTP patch server on port 1119.
-    private fun patchUrl(product: WowProduct) = "https://us.version.battle.net/v2/products/${product.code}"
+    // China runs its own service under battlenet.com.cn and uses NetEase's CDN.
+    private fun patchUrl(product: WowProduct, region: String = "us") =
+        if (region.equals(GameRegion.CN.code, ignoreCase = true)) "https://cn.version.battlenet.com.cn/v2/products/${product.code}"
+        else "https://us.version.battle.net/v2/products/${product.code}"
     private const val DEFAULT_CDN_PATH = "tpr/wow"
     private val DEFAULT_CDN_HOSTS = listOf("level3.blizzard.com", "us.cdn.blizzard.com")
 
@@ -55,8 +59,8 @@ object WowClientDownloader {
     )
 
     /** True when the patch service lists a build of [product]. */
-    fun isProductLive(product: WowProduct): Boolean {
-        val versions = runCatching { fetchText("${patchUrl(product)}/versions") }.getOrNull() ?: return false
+    fun isProductLive(product: WowProduct, region: String = "us"): Boolean {
+        val versions = runCatching { fetchText("${patchUrl(product, region)}/versions") }.getOrNull() ?: return false
         return Psv.parse(versions).any { !it["BuildConfig"].isNullOrBlank() }
     }
 
@@ -85,15 +89,15 @@ object WowClientDownloader {
             return null
         }
 
-        val versions = runCatching { fetchText("${patchUrl(product)}/versions") }.getOrElse {
+        // Regions patch on different days, so compare with the region the player logs into, not the first (US) row (#36).
+        val region = GameRegions.effective(row["Branch"]).code
+        val versions = runCatching { fetchText("${patchUrl(product, region)}/versions") }.getOrElse {
             Timber.w(it, "checkVersion: http call failed")
             return null
         } ?: run {
             Timber.w("checkVersion: response body is null or unsuccessful")
             return null
         }
-        // Regions patch on different days, so compare with the region the player logs into, not the first (US) row (#36).
-        val region = GameRegions.effective(row["Branch"]).code
         val remoteRow = regionRow(Psv.parse(versions), "Region", region)
             ?: run {
                 Timber.w("checkVersion: no remote row in $versions")
@@ -106,7 +110,7 @@ object WowClientDownloader {
             }
         val remoteBuildKey = remoteRow["BuildConfig"].orEmpty()
 
-        val cdns = runCatching { fetchText("${patchUrl(product)}/cdns") }.getOrNull()?.let(Psv::parse).orEmpty()
+        val cdns = runCatching { fetchText("${patchUrl(product, region)}/cdns") }.getOrNull()?.let(Psv::parse).orEmpty()
         val cdnsRow = regionRow(cdns, "Name", region)
 
         val isOutdated = localVersion != remoteVersion || (remoteBuildKey.isNotBlank() && localBuildKey != remoteBuildKey)
@@ -154,6 +158,7 @@ object WowClientDownloader {
             cdn = cdn,
             buildConfig = TactConfig.parse(String(buildConfigRaw)),
             archives = lazy { cdnConfig?.let { ArchiveLocator(cdn, gameRoot, it.getValue("archives")) } },
+            arch = archFor(gameRoot, product),
             onProgress = onProgress,
         )
         cdnConfig?.let { syncIndices(context, gameRoot, cdn, it, onProgress) }
@@ -182,6 +187,7 @@ object WowClientDownloader {
             archives = lazy {
                 ArchiveLocator(cdn, gameRoot, TactConfig.parse(String(cdn.require("config", row.getValue("CDN Key")))).getValue("archives"))
             },
+            arch = archFor(gameRoot, product),
             onProgress = onProgress,
         )
     }
@@ -193,12 +199,13 @@ object WowClientDownloader {
         cdn: Cdn,
         buildConfig: Map<String, List<String>>,
         archives: Lazy<ArchiveLocator?>,
+        arch: String = PLATFORM_ARCH,
         onProgress: (String, Float) -> Unit,
     ) {
         val files = InstallRequest(gameRoot, product).keepingInstallRegion()
             .selectFiles(Blte.decode(cdn.require("data", buildConfig.getValue("install")[1])))
-            .filter { it.isClientBinary() }
-        check(files.isNotEmpty()) { "No Windows ARM64 client files in this build" }
+            .filter { it.isClientBinary(arch) }
+        check(files.isNotEmpty()) { "No Windows $arch client files in this build" }
 
         val clientDir = File(gameRoot, product.flavorDir)
         val pending = files.filter { md5Hex(File(clientDir, it.relativePath)) != it.ckey }
@@ -294,10 +301,18 @@ object WowClientDownloader {
         check(temp.renameTo(buildInfo)) { "Could not update $BUILD_INFO" }
     }
 
-    private fun InstallEntry.isClientBinary(): Boolean {
-        if ("Windows" !in tags || PLATFORM_ARCH !in tags || EXCLUDED_ARCH in tags) return false
+    private fun InstallEntry.isClientBinary(arch: String): Boolean {
+        if ("Windows" !in tags || arch !in tags) return false
+        // An ARM64 lookup must not pick up the x86_64 files, and vice versa.
+        if (arch == PLATFORM_ARCH && EXCLUDED_ARCH in tags) return false
         val lower = name.lowercase()
         return !lower.startsWith("utils\\") || "exceptionhandler" in lower
+    }
+
+    /** The China client is x86_64 only; every other region installs the ARM64 client. */
+    private fun archFor(gameRoot: File, product: WowProduct): String {
+        val branch = runCatching { activeBuild(File(gameRoot, BUILD_INFO), product)["Branch"] }.getOrNull()
+        return if (GameRegions.effective(branch) == GameRegion.CN) EXCLUDED_ARCH else PLATFORM_ARCH
     }
 
     internal class ArchiveLocator(private val cdn: Cdn, private val gameRoot: File, private val archives: List<String>) {

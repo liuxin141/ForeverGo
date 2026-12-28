@@ -210,6 +210,7 @@ internal fun regionLabel(region: GameRegion): String = stringResource(when (regi
     GameRegion.EU -> R.string.fw_region_eu
     GameRegion.KR -> R.string.fw_region_kr
     GameRegion.TW -> R.string.fw_region_tw
+    GameRegion.CN -> R.string.fw_region_cn
 })
 
 /** Settings, Game: whether opening the app also starts the game. */

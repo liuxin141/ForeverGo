@@ -40,6 +40,7 @@ import app.gamenative.wow.resolveWrapper
 import app.gamenative.wow.probePanVk
 import app.gamenative.wow.product.GameRegion
 import app.gamenative.wow.product.GameRegions
+import app.gamenative.wow.product.exeName
 import app.gamenative.wow.product.RenderSize
 import app.gamenative.wow.product.RenderSizes
 import app.gamenative.wow.product.TouchModes
@@ -106,7 +107,7 @@ object GamePath {
         val root = File(path)
         val product = detectProduct(root)
         return Status(
-            exeExists = product != null && File(root, "${product.flavorDir}/${product.armExe}").exists(),
+            exeExists = product != null && product.exeName(root) != null,
             dataExists = File(root, "Data").listFiles()?.isNotEmpty() == true,
             buildInfoExists = File(root, BUILD_INFO).isFile,
             product = product,
@@ -435,15 +436,15 @@ internal suspend fun prepareLaunch(
         throw e
     }
 
-    val arm64Exe = File(gameRoot, "${product.flavorDir}/${product.armExe}")
-    if (!arm64Exe.exists()) {
+    // The China client ships only the x64 Wow.exe, so any client executable the install has counts.
+    if (product.exeName(gameRoot) == null) {
         try {
             WowClientDownloader.download(context, gameRoot, product, onProgress)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!arm64Exe.exists()) throw IllegalStateException("Couldn't download ${product.armExe}: ${e.message}", e)
-            Timber.w(e, "Client update check failed, launching the existing ${product.armExe}")
+            if (product.exeName(gameRoot) == null) throw IllegalStateException("Couldn't download ${product.armExe}: ${e.message}", e)
+            Timber.w(e, "Client update check failed, launching the existing client")
         }
     }
 
@@ -588,7 +589,7 @@ internal fun containerConfig(gameRoot: File, product: WowProduct, plan: Graphics
         put("containerVariant", "bionic")
         put("fexcoreVersion", "2609-0")
         put("drives", "G:${gameRoot.path}")
-        put("executablePath", "G:\\${product.flavorDir}\\${product.armExe}")
+        put("executablePath", "G:\\${product.flavorDir}\\${product.exeName(gameRoot) ?: product.armExe}")
         put("execArgs", "-d3d11")
         put("showFPS", true)
         // Always written, so a container that had it on is turned off.

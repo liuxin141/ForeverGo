@@ -117,7 +117,10 @@ internal object BattleNetBrowserLogin {
             }
             val log = File(gameRoot, "${product.flavorDir}/Logs/BrowserLogin.log")
             val localizedContext = context.applicationContext.createConfigurationContext(context.resources.configuration)
-            val attempt = Attempt(localizedContext, bridge, request, "${portal.lowercase()}.actual.battle.net", build, locale, log)
+            // China's game auth host lives under battlenet.com.cn; every other region uses {portal}.actual.battle.net.
+            val loginHost = if (portal.equals("CN", ignoreCase = true)) "cn.actual.battlenet.com.cn"
+                else "${portal.lowercase()}.actual.battle.net"
+            val attempt = Attempt(localizedContext, bridge, request, loginHost, build, locale, log)
             diag(attempt, "browser login started (app ${app.gamenative.BuildConfig.VERSION_NAME}, portal $portal, $locale, build $build)")
             active = attempt
             mutableUi.value = Ui.Waiting(context.getString(R.string.fw_browser_login_starting))

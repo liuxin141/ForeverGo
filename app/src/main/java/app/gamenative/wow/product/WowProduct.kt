@@ -31,3 +31,12 @@ enum class WowProduct(
 
 /** The preferred WoW Forever product installed in [root] (see [BuildInfo.products]), or null if none. */
 fun detectProduct(root: File): WowProduct? = BuildInfo.read(root)?.products()?.firstOrNull()
+
+/**
+ * The client executable this install actually has: the ARM64 one when present, else the x64 one.
+ * The China client ships only `Wow.exe` (x86_64), so the launcher must accept either.
+ */
+fun WowProduct.exeName(root: File): String? {
+    val dir = File(root, flavorDir)
+    return listOf(armExe, x64Exe).firstOrNull { File(dir, it).isFile }
+}

@@ -6,12 +6,16 @@ import android.content.Context
  * Battle.net regions the game can play in. The code is the `.build.info` Branch (which also picks the CDN and
  * files); the portal is the Config.wtf login server. Taiwan logs in through the Korean portal: there is no
  * tw.actual.battle.net, so a "TW" portal fails with BLZ51901016 (#35).
+ *
+ * China (CN) uses the separate NetEase-run Battle.net ecosystem: its client is x86_64 only (no Wow-arm64.exe),
+ * its CDN is NetEase's, and its login host is cn.actual.battlenet.com.cn.
  */
 enum class GameRegion(val code: String, val label: String, val portal: String = code.uppercase()) {
     US("us", "Americas"),
     EU("eu", "Europe"),
     KR("kr", "Korea"),
     TW("tw", "Taiwan", portal = "KR"),
+    CN("cn", "China", portal = "CN"),
     ;
 
     companion object {
