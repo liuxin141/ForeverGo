@@ -516,27 +516,37 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         String fexcoreVersion = container.getFEXCoreVersion();
 
         if (!wowbox64Version.equals(container.getExtra("appliedWowbox64Version"))) {
+            boolean applied;
             ContentProfile wowboxprofile = contentsManager.getProfileByEntryName("wowbox64-" + wowbox64Version);
             if (wowboxprofile != null) {
-                contentsManager.applyContent(wowboxprofile);
+                applied = contentsManager.applyContent(wowboxprofile);
             } else {
                 Log.d("Extraction", "Extracting box64Version: " + wowbox64Version);
-                SharedComponents.extractAndLink(environment.getContext(), "wowbox64-" + wowbox64Version, TarCompressorUtils.Type.ZSTD, "wowbox64/wowbox64-" + wowbox64Version + ".tzst", system32dir, null);
+                applied = SharedComponents.extractAndLink(environment.getContext(), "wowbox64-" + wowbox64Version, TarCompressorUtils.Type.ZSTD, "wowbox64/wowbox64-" + wowbox64Version + ".tzst", system32dir, null);
             }
-            container.putExtra("appliedWowbox64Version", wowbox64Version);
-            containerDataChanged = true;
+            if (applied) {
+                container.putExtra("appliedWowbox64Version", wowbox64Version);
+                containerDataChanged = true;
+            } else {
+                Log.e("Extraction", "Failed to apply wowbox64-" + wowbox64Version + ", will retry on next launch");
+            }
         }
 
         if (!fexcoreVersion.equals(container.getExtra("appliedFexcoreVersion"))) {
+            boolean applied;
             ContentProfile fexprofile = contentsManager.getProfileByEntryName("fexcore-" + fexcoreVersion);
             if (fexprofile != null) {
-                contentsManager.applyContent(fexprofile);
+                applied = contentsManager.applyContent(fexprofile);
             } else {
                 Log.d("Extraction", "Extracting fexcoreVersion: " + fexcoreVersion);
-                SharedComponents.extractAndLink(environment.getContext(), "fexcore-" + fexcoreVersion, TarCompressorUtils.Type.ZSTD, "fexcore/fexcore-" + fexcoreVersion + ".tzst", system32dir, null);
+                applied = SharedComponents.extractAndLink(environment.getContext(), "fexcore-" + fexcoreVersion, TarCompressorUtils.Type.ZSTD, "fexcore/fexcore-" + fexcoreVersion + ".tzst", system32dir, null);
             }
-            container.putExtra("appliedFexcoreVersion", fexcoreVersion);
-            containerDataChanged = true;
+            if (applied) {
+                container.putExtra("appliedFexcoreVersion", fexcoreVersion);
+                containerDataChanged = true;
+            } else {
+                Log.e("Extraction", "Failed to apply fexcore-" + fexcoreVersion + ", will retry on next launch");
+            }
         }
 
         if (containerDataChanged) container.saveData();
