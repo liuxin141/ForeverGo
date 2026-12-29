@@ -41,8 +41,9 @@ fun detectProduct(root: File): WowProduct? = BuildInfo.read(root)?.products()?.f
  */
 fun WowProduct.exeName(root: File): String? {
     val dir = File(root, flavorDir)
-    if (isChinaInstall(root)) return x64Exe.takeIf { File(dir, it).isFile }
-    return listOf(armExe, x64Exe).firstOrNull { File(dir, it).isFile }
+    val names = dir.listFiles()?.map { it.name }.orEmpty()
+    fun has(name: String) = names.any { it.equals(name, ignoreCase = true) }
+    return listOf(armExe, x64Exe).firstOrNull(::has)
 }
 
 /** Whether this install runs the China client, which is x86_64 only. */
