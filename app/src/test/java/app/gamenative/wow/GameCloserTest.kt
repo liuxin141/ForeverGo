@@ -225,7 +225,7 @@ class GameCloserTest {
     fun taskkillNamesTheClientTheInstallRuns() {
         val root = File(app.cacheDir, "closer").apply { deleteRecursively(); mkdirs() }
         val forever = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
-        // China's install has only Wow.exe (x86_64).
+        // An install with only Wow.exe (x86_64).
         File(forever, "Wow.exe").writeText("x64")
         assertEquals(listOf("Wow.exe"), GameCloser.exeNames(forever))
         // A folder that holds both (switched from another region) still ends both processes.

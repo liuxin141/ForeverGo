@@ -74,11 +74,11 @@ object GameCloser {
     private const val KEY_HOLD_MS = 150L
     private const val TASKKILL_TIMEOUT_SECONDS = 10
 
-    // A plain taskkill doesn't find the game: it has to run on the game's own desktop. The image name is the
-    // client this install actually runs: Wow-arm64.exe elsewhere, Wow.exe (x86_64) for China.
+    // A plain taskkill doesn't find the game: it has to run on the game's own desktop. The image name is whatever
+    // client this install actually runs (ARM64 preferred, x86_64 as fallback).
     private fun taskkillCommand(exe: String) = "wine explorer.exe /desktop=shell taskkill.exe /im $exe"
 
-    /** The client executable(s) in the running game's flavor folder; the China client is Wow.exe (x86_64) only. */
+    /** The client executable(s) in the running game's flavor folder, ARM64 first. */
     internal fun exeNames(game: File?): List<String> {
         val product = game?.let { dir -> WowProduct.entries.firstOrNull { it.flavorDir == dir.name } }
             ?: return listOf(WowProduct.FOREVER.armExe, WowProduct.FOREVER.x64Exe)

@@ -436,7 +436,7 @@ internal suspend fun prepareLaunch(
         throw e
     }
 
-    // The China client ships only the x64 Wow.exe, so any client executable the install has counts.
+    // Any client executable the install has counts; exeName() prefers the ARM64 client on every region.
     if (product.exeName(gameRoot) == null) {
         try {
             WowClientDownloader.download(context, gameRoot, product, onProgress)

@@ -130,7 +130,7 @@ class InstallService : Service() {
                 }
                 val locale = intent.getStringExtra(EXTRA_LOCALE) ?: "enUS"
                 // The region and architecture picked in the setup must survive the trip through the service:
-                // China installs the x86_64 client from its own version service, not the US ARM64 one.
+                // China uses its own version service and CDN, and every region installs the ARM64 client.
                 val region = intent.getStringExtra(EXTRA_REGION) ?: "us"
                 val arch = intent.getStringExtra(EXTRA_ARCH) ?: clientArch(region)
                 startInstall(

@@ -310,7 +310,7 @@ object WowClientDownloader {
         return !lower.startsWith("utils\\") || "exceptionhandler" in lower
     }
 
-    /** The China client is x86_64 only; every other region installs the ARM64 client. */
+    /** Every region installs the ARM64 client, including China. */
     private fun archFor(gameRoot: File, product: WowProduct): String {
         val branch = runCatching { activeBuild(File(gameRoot, BUILD_INFO), product)["Branch"] }.getOrNull()
         return clientArch(GameRegions.effective(branch).code)

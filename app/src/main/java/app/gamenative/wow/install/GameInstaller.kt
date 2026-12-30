@@ -39,7 +39,7 @@ data class InstallRequest(
     val product: WowProduct,
     val locale: String = "enUS",
     val region: String = "us",
-    /** The client architecture [region] ships; China only has the x86_64 Wow.exe, so it isn't a free choice. */
+    /** The client architecture to install: ARM64 for every region, including China. */
     val arch: String = clientArch(region),
     /** Download every file the game would otherwise stream, into its own storage, instead of installing. */
     val full: Boolean = false,
@@ -343,7 +343,7 @@ class GameInstaller(
         val oldTags = row?.get("Tags")?.takeIf { it.isNotBlank() }
         val regionMoved = req.region.isNotBlank() && !branch.equals(req.region, ignoreCase = true)
         val localeMoved = oldTags != null && localeTags(oldTags, req.locale) != oldTags
-        // China's client is x86_64 only, so moving there must not leave the ARM64 platform tag behind.
+        // Keep the platform tag aligned with the architecture that will actually be installed (ARM64 everywhere).
         val platformMoved = oldTags != null && platformTags(oldTags, req.arch) != oldTags
         if (!regionMoved && !localeMoved && !platformMoved) return emptyMap()
         val tags = oldTags?.let { old ->
@@ -427,7 +427,7 @@ internal fun InstallRequest.keepingInstallRegion(): InstallRequest {
     // A language picked in Settings replaces the install's own, so a repair downloads it (#63).
     val locale = GameLanguages.chosen?.code ?: tags.firstOrNull { Regex("[a-z]{2}[A-Z]{2}").matches(it) } ?: locale
     val region = GameRegions.chosen?.code ?: row["Branch"]?.takeIf { it.length == 2 } ?: region
-    // The China client ships only the x86_64 Wow.exe; every other region installs the ARM64 client.
+    // Every region installs the ARM64 client, including China.
     val arch = clientArch(region)
     return copy(locale = locale, region = region, arch = arch)
 }

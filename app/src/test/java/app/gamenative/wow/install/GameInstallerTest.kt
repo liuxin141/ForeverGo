@@ -262,12 +262,12 @@ class GameInstallerTest {
     }
 
     @Test
-    fun switchingToChinaAlsoMovesThePlatformTag() {
+    fun switchingToChinaKeepsThePlatformTagAligned() {
         val usTags = "Windows arm64 US? acct-USA? geoip-US? enUS speech?:Windows arm64 US? enUS text?"
         val toChina = installer().movedRegion(mapOf("Branch" to "us", "Tags" to usTags), InstallRequest(root, WowProduct.FOREVER, region = "cn"))
         assertEquals("cn", toChina["Branch"])
-        assertEquals("Windows x86_64 CN? acct-CHN? geoip-CN? enUS speech?:Windows x86_64 CN? enUS text?", toChina["Tags"])
-        val cnTags = "Windows x86_64 CN? acct-CHN? geoip-CN? enUS speech?:Windows x86_64 CN? enUS text?"
+        assertEquals("Windows arm64 CN? acct-CHN? geoip-CN? enUS speech?:Windows arm64 CN? enUS text?", toChina["Tags"])
+        val cnTags = "Windows arm64 CN? acct-CHN? geoip-CN? enUS speech?:Windows arm64 CN? enUS text?"
         val backToUs = installer().movedRegion(mapOf("Branch" to "cn", "Tags" to cnTags), InstallRequest(root, WowProduct.FOREVER, region = "us"))
         assertEquals("us", backToUs["Branch"])
         assertEquals(usTags, backToUs["Tags"])
@@ -276,9 +276,9 @@ class GameInstallerTest {
     }
 
     @Test
-    fun chinaInstallsTheX64ClientWhateverTheCallerAskedFor() {
+    fun chinaInstallsTheArm64ClientLikeEveryOtherRegion() {
         assertEquals("arm64", InstallRequest(root, WowProduct.FOREVER).arch)
-        assertEquals("x86_64", InstallRequest(root, WowProduct.FOREVER, region = "cn").arch)
+        assertEquals("arm64", InstallRequest(root, WowProduct.FOREVER, region = "cn").arch)
         File(root, ".build.info").writeText(
             BuildInfo(GameInstaller.BUILD_INFO_HEADER, listOf(mapOf("Branch" to "cn", "Active" to "1", "Tags" to "Windows x86_64 CN? acct-CHN? geoip-CN? zhCN speech?:Windows x86_64 CN? zhCN text?", "Version" to "1", "Product" to "wowf"))).serialize(),
         )
@@ -290,7 +290,7 @@ class GameInstallerTest {
             GameRegions.chosen = GameRegion.CN
             val cn = InstallRequest(root, WowProduct.FOREVER).keepingInstallRegion()
             assertEquals("cn", cn.region)
-            assertEquals("x86_64", cn.arch)
+            assertEquals("arm64", cn.arch)
         } finally {
             GameRegions.chosen = null
         }

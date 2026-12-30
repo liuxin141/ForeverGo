@@ -33,24 +33,13 @@ enum class WowProduct(
 fun detectProduct(root: File): WowProduct? = BuildInfo.read(root)?.products()?.firstOrNull()
 
 /**
- * The client executable this install actually has. The China client ships only `Wow.exe` (x86_64), so a folder that
- * was installed for another region and only then switched to China must not keep launching its ARM64 client: China's
- * game servers reject that client when it joins a realm (wow51900243). So for China only [x64Exe] counts, and a
- * leftover ARM64 binary is never picked. The player's own region choice outranks `.build.info`, because an install's
- * Branch/Tags are never rewritten when the region changes; the file falls back on it only until one is chosen.
+ * The client executable this install actually has, preferring the native ARM64 binary on every region (including
+ * China) so x86_64 never has to go through FEX. Falls back to [x64Exe] only when no ARM64 client is present.
+ * Matching is case-insensitive because some installs ship `Wow-ARM64.exe` where [armExe] is `Wow-arm64.exe`.
  */
 fun WowProduct.exeName(root: File): String? {
     val dir = File(root, flavorDir)
     val names = dir.listFiles()?.map { it.name }.orEmpty()
     fun has(name: String) = names.any { it.equals(name, ignoreCase = true) }
     return listOf(armExe, x64Exe).firstOrNull(::has)
-}
-
-/** Whether this install runs the China client, which is x86_64 only. */
-internal fun WowProduct.isChinaInstall(root: File): Boolean {
-    // Only a region the player saved wins; this build's China default does not, or every install would look Chinese.
-    if (GameRegions.chosenByPlayer) return GameRegions.chosen?.code.equals(GameRegion.CN.code, ignoreCase = true)
-    val row = BuildInfo.read(root)?.active(this) ?: return false
-    return row["Branch"].equals("cn", ignoreCase = true) ||
-        row["Tags"].orEmpty().contains("x86_64", ignoreCase = true)
 }

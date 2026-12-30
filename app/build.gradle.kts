@@ -84,8 +84,8 @@ android {
         if (dev) {
             applicationIdSuffix = ".dev"
             versionCode = 234
-            versionName = "0.0.1-beta.5.5"
-            versionNameSuffix = "-test.1-dev"
+            versionName = "1.1"
+            versionNameSuffix = "-dev"
         }
         val iconValue = if (dev) "@mipmap/ic_launcher_dev" else "@mipmap/ic_launcher"
         val iconRoundValue = if (dev) "@mipmap/ic_launcher_dev" else "@mipmap/ic_launcher_round"

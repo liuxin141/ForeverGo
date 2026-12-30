@@ -29,25 +29,25 @@ class WowProductTest {
     }
 
     @Test
-    fun exeNameFollowsTheInstalledRegion() {
+    fun exeNamePrefersTheArm64ClientOnEveryRegion() {
         val root = Files.createTempDirectory("product").toFile()
         val dir = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
         File(dir, "Wow-arm64.exe").writeText("arm")
         File(dir, "Wow.exe").writeText("x64")
-        // No .build.info yet: the ARM64 client wins as before.
+        // No .build.info yet: the ARM64 client wins.
         assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
-        // A folder switched from the US to China holds both clients; the region decides which one launches.
         File(root, ".build.info").writeText(
             "Branch!STRING:0|Active!DEC:1|Tags!STRING:0|Product!STRING:0\n" +
                 "us|1|Windows arm64 US? acct-USA? geoip-US? enUS|wowf\n",
         )
         assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
+        // Even an older CN install tagged x86_64 launches its ARM64 client when both are present.
         File(root, ".build.info").writeText(
             "Branch!STRING:0|Active!DEC:1|Tags!STRING:0|Product!STRING:0\n" +
                 "cn|1|Windows x86_64 CN? acct-CHN? geoip-CN? zhCN|wowf\n",
         )
-        assertEquals("Wow.exe", WowProduct.FOREVER.exeName(root))
-        // China's install normally has only the x64 client.
+        assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
+        // Only x86_64 left: fall back to it rather than refusing to launch.
         File(dir, "Wow-arm64.exe").delete()
         assertEquals("Wow.exe", WowProduct.FOREVER.exeName(root))
         File(dir, "Wow.exe").delete()
@@ -56,11 +56,11 @@ class WowProductTest {
 
     /**
      * A folder installed for the US and then switched to China still says `us` in `.build.info`: the install's Branch
-     * is not rewritten by a region change. Launching its ARM64 client made China's servers drop the realm join with
-     * wow51900243, so the player's own choice has to win, and a leftover ARM64 binary must not be picked at all.
+     * is not rewritten by a region change. All regions now use the ARM64 client, so a bundled ARM64 binary is always
+     * preferred over a leftover x86_64 one, regardless of the saved region.
      */
     @Test
-    fun aFolderSwitchedToChinaNeverLaunchesItsLeftoverArmClient() {
+    fun aFolderSwitchedToChinaUsesItsBundledArmClient() {
         val root = Files.createTempDirectory("product").toFile()
         val dir = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
         File(dir, "Wow-arm64.exe").writeText("arm")
@@ -71,12 +71,10 @@ class WowProductTest {
         try {
             GameRegions.chosen = GameRegion.CN
             GameRegions.chosenByPlayer = true
-            // Only the ARM64 client is there: China has nothing to run, so the caller downloads the x64 one.
-            assertNull(WowProduct.FOREVER.exeName(root))
+            assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
             File(dir, "Wow.exe").writeText("x64")
-            assertEquals("Wow.exe", WowProduct.FOREVER.exeName(root))
+            assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
 
-            // A player who really picked the US keeps its ARM64 client.
             GameRegions.chosen = GameRegion.US
             assertEquals("Wow-arm64.exe", WowProduct.FOREVER.exeName(root))
         } finally {

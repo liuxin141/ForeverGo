@@ -7,8 +7,9 @@ import android.content.Context
  * files); the portal is the Config.wtf login server. Taiwan logs in through the Korean portal: there is no
  * tw.actual.battle.net, so a "TW" portal fails with BLZ51901016 (#35).
  *
- * China (CN) uses the separate NetEase-run Battle.net ecosystem: its client is x86_64 only (no Wow-arm64.exe),
- * its CDN is NetEase's, and its login host is cn.actual.battlenet.com.cn.
+ * China (CN) uses the separate NetEase-run Battle.net ecosystem: its CDN is NetEase's and its login host is
+ * cn.actual.battlenet.com.cn. Like every other region it ships an ARM64 client (`Wow-arm64.exe`), which avoids
+ * the x86_64-on-arm64ec FEX crash on ARM phones.
  */
 enum class GameRegion(val code: String, val label: String, val portal: String = code.uppercase()) {
     US("us", "Americas"),
@@ -23,8 +24,9 @@ enum class GameRegion(val code: String, val label: String, val portal: String = 
     }
 }
 
-/** The client architecture [region] ships: China only has the x86_64 Wow.exe, every other region the ARM64 client. */
-fun clientArch(region: String): String = if (region.equals(GameRegion.CN.code, ignoreCase = true)) "x86_64" else "arm64"
+/** The client architecture installed for [region]: ARM64 for every region, including China. */
+@Suppress("UNUSED_PARAMETER")
+fun clientArch(region: String): String = "arm64"
 
 /**
  * The region the player picked, saved in SharedPreferences. Until one is picked ([chosen] null) the
