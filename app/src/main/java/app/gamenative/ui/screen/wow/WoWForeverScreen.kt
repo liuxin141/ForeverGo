@@ -465,6 +465,7 @@ internal suspend fun prepareLaunch(
     Timber.i("Graphics driver: ${plan.driver} (requested ${requested.driver})")
     if (BuildConfig.DEV) {
         val log = app.gamenative.wow.debug.DevLog
+        log.launch("app ForeverGo ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         log.launch(log.device(runCatching { GPUInformation.getRenderer(context) }.getOrNull() ?: "?"))
         log.launch("profile=$gpu resolution=$screenSize")
         val driverVersion = log.driverVersion(context, plan.driver)
