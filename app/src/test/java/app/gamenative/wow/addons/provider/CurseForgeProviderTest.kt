@@ -104,6 +104,14 @@ class CurseForgeProviderTest {
     }
 
     @Test
+    fun inactiveAndAbandonedProjectsAreDiscontinued() = runBlocking {
+        // The API's ModStatus: 4 approved, 7 inactive, 8 abandoned, 10 under review. The last has none.
+        val mods = listOf(4, 7, 8, 10).map { """{"id":$it,"name":"A","status":$it}""" } + """{"id":1,"name":"A"}"""
+        server.dispatcher = Fixtures.dispatcher { Fixtures.json("""{"data":$mods}""") }
+        assertEquals(listOf("7", "8"), provider.getMany(listOf("1")).filter { it.discontinued }.map { it.projectId })
+    }
+
+    @Test
     fun unknownModIsNull() = runBlocking {
         assertNull(provider.get("1"))
     }

@@ -21,11 +21,14 @@ internal data class DevTest(val state: State, val atMs: Long = 0, val step: Int 
     fun pressed(nowMs: Long, status: DevStatus?) =
         if (isRunning) DevTest(State.PAUSED, nowMs, status?.step ?: 0, status?.steps ?: 0) else DevTest(State.RUNNING, nowMs)
 
-    /** What the box shows instead of the script's [status]: yellow until ▶. Null is no box: without a test going on only `ready` has one. */
+    /**
+     * What the box shows instead of the script's [status]: yellow until ▶, and no time left, since the test stands still. Null is no box:
+     * without a test going on only `ready` has one.
+     */
     fun shown(status: DevStatus?, nowMs: Long) = when (state) {
         State.RUNNING -> status?.takeUnless { it.hasEnded(nowMs) }
         State.PAUSED -> status?.takeUnless { it.hasEnded(nowMs) }?.let { DevStatus(Light.YELLOW, PAUSED, atMs, step, steps) }
-        State.READY -> status?.copy(light = Light.YELLOW) ?: DevStatus(Light.YELLOW, READY, atMs)
+        State.READY -> status?.copy(light = Light.YELLOW, doneAtMs = 0) ?: DevStatus(Light.YELLOW, READY, atMs)
     }
 
     companion object {
@@ -47,7 +50,14 @@ internal data class DevTest(val state: State, val atMs: Long = 0, val step: Int 
 
         // The button (main thread) and the provider (binder threads) both read, change and write it.
         @Synchronized
-        fun press(context: Context, nowMs: Long) = load(context).pressed(nowMs, DevStatus.load(context)).also { save(context, it) }
+        fun press(context: Context, nowMs: Long): DevTest {
+            val (test, status) = load(context) to DevStatus.load(context)
+            // The test ends later by as long as it stood still.
+            if (!test.isRunning && status != null && status.doneAtMs > 0) {
+                DevStatus.save(context, status.copy(doneAtMs = status.doneAtMs + (nowMs - maxOf(test.atMs, status.atMs)).coerceAtLeast(0)))
+            }
+            return test.pressed(nowMs, status).also { save(context, it) }
+        }
 
         /** A script's new status. Green ends the test and a pause left from it, but not a wait for the owner's go. */
         @Synchronized

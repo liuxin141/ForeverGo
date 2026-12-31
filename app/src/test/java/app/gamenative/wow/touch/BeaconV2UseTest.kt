@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BeaconV2UseTest {
+    @Test fun theStrongHapticPlaysOnEachFlip() {
+        fun ui(flags: Int) = BeaconUi.of(ByteArray(12).also { it[0] = flags.toByte() })
+        assertTrue(TouchHaptics.strong(ui(8), ui(8 or 32)))
+        assertTrue(TouchHaptics.strong(ui(8 or 32), ui(8)))
+        assertFalse(TouchHaptics.strong(ui(8 or 32), ui(16 or 32)))
+        assertFalse("nothing to compare with", TouchHaptics.strong(null, ui(32)))
+    }
+
     @Test fun liveUseTracksWheelAndKeepsKeyboardPriority() {
         val bytes = byteArrayOf(4, 64, 0, 32, 0, -64, 0, -32, 0)
         val ui = BeaconUi.of(bytes)

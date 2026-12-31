@@ -8,7 +8,7 @@ if not (ns and ns.app) then return end
 local Buttons = ns.Buttons
 local HINT = "Tap a button to change it."
 local DOES = {
-	menu = "Opens the menu", stance = "Your stances and forms", pet = "Your pet's actions",
+	menu = "Opens the menu", stance = "Your stances and forms", totems = "Your totems. Hold one to change it.", pet = "Your pet's actions",
 	["key:JUMP"] = "Jump", ["key:MIC"] = "Voice chat",
 }
 
@@ -39,7 +39,7 @@ local function actionName(entry)
 	if kind == "spell" then return entry.name or "Spell" end
 	if kind == "item" then return GetItemInfo and GetItemInfo(id) or "Item" end
 
-	return tostring(id)
+	return entry.name or tostring(id)
 end
 
 -- Our spellbook as a picker: a tap there runs apply(item) and comes back here.

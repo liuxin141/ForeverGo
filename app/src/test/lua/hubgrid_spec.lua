@@ -70,6 +70,8 @@ local char = ns.char
 char.mode = "grid"
 ns = boot(char)
 assert(pages.wheel.title == "Button grid" and not rows("layout")["Reset whole layout"])
-assert(table.concat(ns.WhatsNew.NEWS[1].items, " "):find("Grid", 1, true), "What's new names it")
+local named = false
+for _, entry in ipairs(ns.WhatsNew.NEWS) do named = named or entry.version == "0.6.0" and table.concat(entry.items, " "):find("Grid", 1, true) end
+assert(named, "What's new names it")
 
 io.write("hubgrid_spec ok\n")

@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">Se șterge copia…</string>
     <string name="fw_storage_delete_failed">Copia nu a putut fi ștearsă: %1$s</string>
     <string name="fw_storage_needs_access">Copierea în sau din stocarea partajată necesită \"Acces la toate fișierele\". Dacă jocul ajunge în stocarea aplicației, poți dezactiva apoi permisiunea.</string>
+    <string name="fw_drive_needs_restart">Android permite ForeverGo să folosească această unitate USB doar după repornirea ForeverGo.</string>
+    <string name="fw_restart_app">Repornește ForeverGo</string>
     <string name="fw_storage_blocked_game">Închide mai întâi jocul.</string>
     <string name="fw_storage_blocked_download">Termină sau anulează mai întâi descărcarea.</string>
     <string name="fw_storage_blocked_busy">Așteaptă ca ForeverGo să termine ce face.</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">Adăugat de tine</string>
     <string name="fw_driver_note_newer">Mai nou</string>
     <string name="fw_driver_note_newest">Cel mai nou</string>
+    <string name="fw_driver_note_untested">Încă netestat</string>
     <string name="fw_wrapper_tip">Leagă jocul de driver</string>
     <string name="fw_fine_tuning">Reglaj fin</string>
     <string name="fw_fine_tuning_changed">%1$d modificate</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">Arată sfaturi</string>
     <string name="fw_set_next_play">Salvat pentru data viitoare</string>
     <string name="fw_set_play_with">Joacă folosind</string>
+    <string name="fw_set_extra_modes">Moduri suplimentare</string>
     <string name="fw_set_play_with_tip">Auto comută când conectezi un controler</string>
     <string name="fw_set_touch_controls_tip">Joystick, butoane și mărimi</string>
     <string name="fw_set_touch_ui">Ferestre de joc și HUD potrivite pentru touch</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">Deschide GitHub</string>
     <string name="fw_set_credits">Mulțumiri și licențe</string>
     <string name="fw_set_credits_tip">Proiectele pe care se bazează ForeverGo</string>
+    <string name="fw_set_license_texts">Textele licențelor</string>
 </resources>

@@ -951,9 +951,15 @@ function Link.Anchor(frame, place, point)
 	point = point or "CENTER"
 	local scale, k = place.scale or 1, wheelScale()
 	local cx, cy = Link.Center()
+	local W, H = ns.Screen()
+	-- Anchored to the wheel's own screen point so folding a phone in combat keeps linked buttons on screen with the wheel.
+	local wp = (ns.Place("wheel") or {}).point or "BOTTOMRIGHT"
+	local x, y = cx + ns.Dp(place.x or 0) * k, cy - ns.Dp(place.y or 0) * k
+	local ox = wp:find("RIGHT") and x - W or wp:find("LEFT") and x or x - W / 2
+	local oy = wp:find("BOTTOM") and H - y or wp:find("TOP") and -y or H / 2 - y
 	frame:SetScale(scale)
 	frame:ClearAllPoints()
-	frame:SetPoint(point, UIParent, "TOPLEFT", (cx + ns.Dp(place.x or 0) * k) / scale, -(cy - ns.Dp(place.y or 0) * k) / scale)
+	frame:SetPoint(point, UIParent, wp, ox / scale, oy / scale)
 end
 
 function Link.Add(id)
@@ -964,11 +970,14 @@ end
 -- The main button's spot while the grid is active, else nil (ns.GridSpot is the grid's, Grid.lua).
 local function gridSpot(id) return ns.GridSpot and ns.GridSpot(id) end
 
+-- Without the Action bars switch too on the fishing mode's screen: there is nothing else to fish with.
+local function wheelOn() return ns.On("wheel") or ns.Fishing() and ns.Session() end
+
 function Wheel.Shown()
 	local spot = gridSpot("wheel")
 	if spot then return spot.shown and main:IsShown() end
 
-	return ns.On("wheel") and (ns.Place("wheel") or {}).visible ~= false
+	return wheelOn() and (ns.Place("wheel") or {}).visible ~= false
 end
 
 -- Target Enemy (up-right), Target Friend (down-left): the crossbar's crosshair on the round slot. Clear (down-right):
@@ -1225,7 +1234,7 @@ local function paint(button)
 	local book = ns.Book
 	local dragging = GetCursorInfo() ~= nil or book and book.Lifting and book.Lifting()
 	local assigning = book and book.IsOpen and book.IsOpen()
-	Slot.Empty(button, not has)
+	Slot.Empty(button, ns.Slotless.Bare(button.fgEntry))
 	if has or (dragging and button:IsMouseOver()) or (assigning and book.Chosen and book.Chosen(button)) then return button:SetAlpha(1) end
 
 	button:SetAlpha((ns.Get("wheelEmptyFade") or dragging or assigning) and EMPTY_ALPHA or 0)
@@ -1424,14 +1433,17 @@ local function loadSets()
 end
 
 -- The set on show is on its buttons already (Slotless.lua); this is for the next page turn.
-ns.Listen("FWT_MACROS", function()
+local function rewrite(kind)
 	for set = 1, OWN_SETS do
 		for i = 1, SLOTS do
 			local entry = Wheel.Entry(set, i)
-			if entry and entry.kind == "macro" then writeAttrs(set, i, entry) end
+			if entry and entry.kind == kind then writeAttrs(set, i, entry) end
 		end
 	end
-end)
+end
+ns.Listen("FWT_MACROS", function() rewrite("macro") end)
+ns.Listen("FWT_SPELLS", function() rewrite("spell") end)
+ns.Listen("FWT_WORN", function() rewrite("worn") end)
 
 local restored
 
@@ -1467,7 +1479,7 @@ local function syncDrivers()
 	if gridSpot("wheel") then return end
 
 	local place = ns.Place("wheel") or {}
-	if ns.On("wheel") and place.visible ~= false then
+	if wheelOn() and place.visible ~= false then
 		UnregisterStateDriver(header, "visibility")
 		header:Show()
 	else
@@ -1535,6 +1547,7 @@ ns.Element({
 -- combat (Core defers FWT_LAYOUT applies) and its linked buttons follow.
 function Wheel.SetGeo(partial)
 	if not ns.char then return false, "not loaded" end
+	if ns.Fishing() then return false, ns.FishingRefuses("the wheel's shape") end
 
 	local cfg = Wheel.GetGeo()
 	for key, v in pairs(partial or {}) do cfg[key] = v end

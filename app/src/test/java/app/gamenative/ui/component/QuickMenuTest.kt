@@ -58,6 +58,8 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.ScreenEffectsConfig
+import app.gamenative.wow.FishingMode
+import app.gamenative.wow.VirtualPadMode
 import app.gamenative.wow.touch.Control
 import app.gamenative.wow.touch.TouchOption
 import app.gamenative.wow.touch.TouchSession
@@ -135,7 +137,16 @@ open class QuickMenuTest {
     }
 
     @After
-    fun tearDown() = TouchSession.detach()
+    fun tearDown() {
+        TouchSession.detach()
+        fishing(ready = false)
+    }
+
+    /** What a game's start with the setting on leaves. */
+    private fun fishing(ready: Boolean) {
+        FishingMode.setWanted(context, ready)
+        FishingMode::class.java.getDeclaredField("ready").apply { isAccessible = true }.setBoolean(null, ready)
+    }
 
     /** By touch buttons don't take focus. */
     private fun pickUpController() = rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
@@ -466,6 +477,149 @@ open class QuickMenuTest {
         rule.mainClock.advanceTimeBy(300)
         icon("Back").assertIsFocused()
     }
+
+    @Test
+    fun theVirtualPadIsOfferedToAGameWithRoomForIt() {
+        val ready = VirtualPadMode::class.java.getDeclaredField("ready").apply { isAccessible = true }
+        TouchSettings.setUiMode(context, UiMode.VIRTUAL_PAD)
+        show()
+        text("Controls").performClick()
+        text("Virtual pad").assertDoesNotExist()
+        text("Auto").assertIsSelected()
+        icon("Back").performClick()
+
+        TouchSettings.setVirtualPad(context, true)
+        text("Controls").performClick()
+        text("Virtual pad").assertDoesNotExist()
+        icon("Back").performClick()
+
+        ready.setBoolean(null, true)
+        text("Controls").performClick()
+        text("Virtual pad").performClick().assertIsSelected()
+        assertEquals(UiMode.VIRTUAL_PAD, TouchSettings.uiMode(context))
+        text("Orientation").assertExists()
+        TouchSettings.setVirtualPad(context, false)
+        ready.setBoolean(null, false)
+    }
+
+    @Test
+    fun theFishingTileIsNotThereOverTheVirtualPad() {
+        fishing(ready = true)
+        TouchSettings.setVirtualPad(context, true)
+        TouchSettings.setUiMode(context, UiMode.VIRTUAL_PAD)
+        VirtualPadMode.follow(context)
+        show()
+        text("Fishing mode").assertDoesNotExist()
+        VirtualPadMode.end()
+        TouchSettings.setVirtualPad(context, false)
+    }
+
+    @Test
+    fun theFishingTileIsThereForAGameWithRoomForIt() {
+        FishingMode.setWanted(context, true)
+        show()
+        text("Fishing mode").assertDoesNotExist()
+        FishingMode.set(true)
+        assertFalse("not in this game", FishingMode.on)
+    }
+
+    @Test
+    fun theFishingTileTurnsTheScreenAndTheSettingEndsIt() {
+        fishing(ready = true)
+        var turned = 0
+        val listener: (AndroidEvent.SetAllowedOrientation) -> Unit = { turned++ }
+        PluviaApp.events.on<AndroidEvent.SetAllowedOrientation, Unit>(listener)
+        show()
+        text("Fishing mode").assertIsOff().performClick()
+        assertTrue(FishingMode.on && turned == 1 && dismissed == 1)
+        rule.runOnIdle { open = true }
+        text("Fishing mode").assertIsOn().performClick()
+        assertTrue(!FishingMode.on && turned == 2)
+
+        FishingMode.set(true)
+        rule.runOnIdle { open = true; FishingMode.setWanted(context, false) }
+        assertFalse(FishingMode.on)
+        PluviaApp.events.off<AndroidEvent.SetAllowedOrientation, Unit>(listener)
+    }
+
+    /** Full rows of tiles, all of one size. */
+    private fun assertGrid(labels: List<Int>, columns: Int) {
+        val tiles = labels.map { text(context.getString(it)).fetchSemanticsNode().boundsInRoot }
+        assertEquals(0, tiles.size % columns)
+        tiles.forEachIndexed { index, tile ->
+            assertEquals("width of $index", tiles[0].width, tile.width, 1f)
+            assertEquals("height of $index", tiles[0].height, tile.height, 1f)
+            assertEquals("column of $index", tiles[index % columns].left, tile.left, 1f)
+            assertEquals("row of $index", tiles[index / columns * columns].top, tile.top, 1f)
+        }
+    }
+
+    private fun assertGridWithoutFishing(qualifiers: String) {
+        RuntimeEnvironment.setQualifiers("+$qualifiers")
+        show()
+        assertGrid(TILE_LABELS, columns = 4)
+        TILE_LABELS.forEach { id ->
+            val layout = mutableListOf<TextLayoutResult>()
+            text(context.getString(id)).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            assertEquals(context.getString(id), 1, layout.single().lineCount)
+        }
+    }
+
+    @Test fun theGridIsEvenWithoutTheFishingTile() = assertGridWithoutFishing("en")
+
+    @Test fun theGridIsEvenWithoutTheFishingTileUpright() = assertGridWithoutFishing("w384dp-h832dp-port")
+
+    @Test fun theGridIsEvenWithoutTheFishingTileOnANarrowUprightScreen() = assertGridWithoutFishing("w360dp-h640dp-port")
+
+    private fun assertFishingTileFits(qualifiers: String) {
+        RuntimeEnvironment.setQualifiers("+$qualifiers")
+        fishing(ready = true)
+        lsfg = LsfgQuickMenuState(isAvailable = true)
+        show()
+        (TILE_LABELS + R.string.fw_fishing_mode).forEach { id ->
+            val layout = mutableListOf<TextLayoutResult>()
+            text(context.getString(id)).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val label = "$qualifiers: ${context.getString(id)}"
+            val result = layout.single()
+            assertFalse("$label is cut", result.hasVisualOverflow || (0 until result.lineCount).any(result::isLineEllipsized))
+        }
+        assertGrid(TILE_LABELS + R.string.fw_fishing_mode, columns = 3)
+        val scroll = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+        assertEquals("$qualifiers scrolls", 0f, scroll.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 0f)
+        text(context.getString(R.string.exit_game)).assertIsDisplayed()
+    }
+
+    @Test fun theFishingTileFitsInEnglish() = assertFishingTileFits("en")
+
+    @Test fun theFishingTileFitsInGerman() = assertFishingTileFits("de")
+
+    @Test fun theFishingTileFitsInRussian() = assertFishingTileFits("ru")
+
+    @Test fun theFishingTileFitsInFrench() = assertFishingTileFits("fr")
+
+    @Test fun theFishingTileFitsInItalian() = assertFishingTileFits("it")
+
+    @Test fun theFishingTileFitsInPolish() = assertFishingTileFits("pl")
+
+    @Test fun theFishingTileFitsInUkrainian() = assertFishingTileFits("uk")
+
+    @Test fun theFishingTileFitsInSpanish() = assertFishingTileFits("es")
+
+    @Test fun theFishingTileFitsInRomanian() = assertFishingTileFits("ro")
+
+    @Test fun theFishingTileFitsInDanish() = assertFishingTileFits("da")
+
+    @Test fun theFishingTileFitsInPortuguese() = assertFishingTileFits("pt-rBR")
+
+    @Test fun theFishingTileFitsInJapanese() = assertFishingTileFits("ja")
+
+    @Test fun theFishingTileFitsInKorean() = assertFishingTileFits("ko")
+
+    @Test fun theFishingTileFitsInChinese() = assertFishingTileFits("zh-rCN")
+
+    @Test fun theFishingTileFitsUpright() = assertFishingTileFits("w384dp-h832dp-port")
+
+    @Test fun theFishingTileFitsANarrowUprightScreen() = assertFishingTileFits("w360dp-h640dp-port")
 
     @Test
     fun exitStaysOnScreenWithLargeText() {

@@ -31,6 +31,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -242,6 +244,16 @@ fun FwSwitchRow(
         FwSwitch(checked, onCheckedChange, Modifier.offset(x = 4.dp).focusProperties { canFocus = false }.clearAndSetSemantics {}, enabled = enabled)
     }
 }
+
+/** A switch with a page of its own: the row opens the page, the switch at its end is a second stop for a controller. Only in an [FwGroup]. */
+@Composable
+fun FwSwitchNavRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, onOpen: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) =
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FwSettingRow(title, Modifier.weight(1f), onClick = onOpen, icon = icon) { FwChevron() }
+
+        // Its edge lines up with the switches of the other rows.
+        FwSwitch(checked, onCheckedChange, Modifier.padding(end = Inset - 4.dp).semantics { contentDescription = title })
+    }
 
 /**
  * A row with its choices beside the title, or under it when a choice would be narrower than 48 dp. A [selected] of -1 picks none.

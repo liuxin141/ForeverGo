@@ -59,7 +59,7 @@ class AppUpdaterTest {
     fun isNewer_everyPublishedRelease_seesEveryLaterOne() {
         val tags = listOf(
             "v0.0.1-beta.4.1+401", "v0.0.1-beta.4.2+402", "v0.0.1-beta.4.3+403", "v0.0.1-beta.4.4+404", "v0.0.1-beta.4.5+405",
-            "v0.0.1-beta.5+500", "v0.0.1-beta.5.5+505",
+            "v0.0.1-beta.5+500", "v0.0.1-beta.5.5+505", "v0.0.1-beta.6+600",
         )
         // release.yml: versionName is the tag without the v and the +digits.
         val versions = tags.map { it.removePrefix("v").substringBefore('+') }

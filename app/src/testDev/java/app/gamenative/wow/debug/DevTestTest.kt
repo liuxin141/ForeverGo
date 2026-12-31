@@ -86,7 +86,7 @@ class DevTestTest {
     }
 
     /** `--method status`, whose answer needs the native renderer. */
-    private fun report(arg: String) = DevTest.report(app, DevStatus.parse(arg, System.currentTimeMillis(), DevStatus.load(app)))
+    private fun report(arg: String) = DevTest.report(app, DevStatus.parse(arg, System.currentTimeMillis()))
 
     private fun later(status: DevStatus, seconds: Int) = status.atMs + seconds * 1000
 
@@ -105,11 +105,19 @@ class DevTestTest {
         assertEquals("Done", DevTest.load(app).shown(green, later(green, 9))?.text)
         assertNull(DevStatus.load(app, later(green, 10)))
         assertNull(DevTest.load(app).shown(green, later(green, 10)))
-        // The next test starts without the last one's text.
         DevStatus.save(app, green.copy(atMs = green.atMs - 10_000))
         assertNull(DevStatus.load(app))
-        report("red|Next")
-        assertNull(DevStatus.load(app)!!.before)
+    }
+
+    @Test
+    fun aPauseShowsNoTimeAndMovesTheEnd() {
+        report("red|One|1/4|600")
+        val one = DevStatus.load(app)!!
+        DevTest.press(app, later(one, 60))
+        assertEquals("Paused · 1 of 4", DevTest.load(app).shown(one, later(one, 90))!!.let { it.text + it.tail(later(one, 90)) })
+        DevTest.press(app, later(one, 180))
+        assertEquals(" · 1 of 4 · 9 min left", DevStatus.load(app)!!.tail(later(one, 180)))
+        assertEquals("", DevTest(State.READY).shown(one.copy(steps = 0), one.atMs)!!.tail(one.atMs))
     }
 
     @Test

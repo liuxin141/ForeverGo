@@ -100,10 +100,10 @@ private enum class SettingsPane(@StringRes val label: Int) {
     App(R.string.fw_app),
 }
 
-/** The pages a category opens. TOUCH, DEVICE_REPORT and APP_LANGUAGE scroll and pad their own content. */
-internal enum class SettingsPage { DRIVER, FRAME_GEN, TOUCH, GESTURES, CONTROLLER, KEYBOARD, GAME_LANGUAGE, BACKUPS, STORAGE_COPY, STORAGE_COPIES, DEVICE_REPORT, APP_LANGUAGE, CREDITS }
+/** The pages a category opens. TOUCH, VIRTUAL_PAD, DEVICE_REPORT and APP_LANGUAGE scroll and pad their own content. */
+internal enum class SettingsPage { DRIVER, FRAME_GEN, TOUCH, FISHING, VIRTUAL_PAD, GESTURES, CONTROLLER, KEYBOARD, GAME_LANGUAGE, BACKUPS, STORAGE_COPY, STORAGE_COPIES, DEVICE_REPORT, APP_LANGUAGE, CREDITS, LICENSES }
 
-private val OwnScrollPages = setOf(SettingsPage.TOUCH, SettingsPage.DEVICE_REPORT, SettingsPage.APP_LANGUAGE)
+private val OwnScrollPages = setOf(SettingsPage.TOUCH, SettingsPage.VIRTUAL_PAD, SettingsPage.DEVICE_REPORT, SettingsPage.APP_LANGUAGE, SettingsPage.LICENSES)
 
 /** What the open page puts in the bar. */
 private class PageBar {
@@ -153,8 +153,9 @@ fun SettingsScreen(
         page = next
     }
     val close = {
-        page = null
-        returning = true
+        // The one page opened from another page.
+        page = if (page == SettingsPage.LICENSES) SettingsPage.CREDITS else null
+        returning = page == null
     }
     BackHandler(enabled = page != null, onBack = close)
     LaunchedEffect(selected, page) {
@@ -207,6 +208,8 @@ fun SettingsScreen(
                                     SettingsPage.DRIVER -> DriverPage(launcher, onBack = close)
                                     SettingsPage.FRAME_GEN -> FrameGenerationPage(launcher, onBack = close)
                                     SettingsPage.TOUCH -> TouchControlsPage(onClose = close)
+                                    SettingsPage.FISHING -> FishingPage(onBack = close)
+                                    SettingsPage.VIRTUAL_PAD -> VirtualPadSettingsPage(onClose = close)
                                     SettingsPage.GESTURES -> GesturesPage(onBack = close)
                                     SettingsPage.CONTROLLER -> ControllerPage(onOpenControllerTest, onBack = close)
                                     SettingsPage.KEYBOARD -> KeyboardPage(onBack = close)
@@ -214,7 +217,8 @@ fun SettingsScreen(
                                     SettingsPage.BACKUPS -> BackupsPage(launcher, onBack = close)
                                     SettingsPage.DEVICE_REPORT -> DeviceTestPage(onClose = close, gpuEdition = launcher.gpu.edition)
                                     SettingsPage.APP_LANGUAGE -> AppLanguagePage(onClose = close)
-                                    SettingsPage.CREDITS -> CreditsPage(onBack = close)
+                                    SettingsPage.CREDITS -> CreditsPage(onOpen = open, onBack = close)
+                                    SettingsPage.LICENSES -> LicensesPage(onBack = close)
                                     else -> when (selected) {
                                         SettingsPane.Graphics -> GraphicsPane(launcher, onOpen = open)
                                         SettingsPane.Controls -> ControlsPane(onOpen = open)

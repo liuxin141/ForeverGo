@@ -3,7 +3,7 @@
 -- SecureHandlerStateTemplate's OnAttributeChanged. A Blizzard frame is a global, so that receiver is refused.
 dofile("app/src/test/lua/guard.lua")
 local ADDONS = "app/src/main/assets/wow/addons/"
-local DIRS = { ADDONS .. "ForeverGo/", ADDONS .. "ForeverGo_Touch/", ADDONS .. "ForeverGo_Controller/" }
+local DIRS = { ADDONS .. "ForeverGo/", ADDONS .. "ForeverGo_Touch/", ADDONS .. "ForeverGo_Controller/", ADDONS .. "ForeverGo_Fishing/" }
 
 local function listLua(dir)
 	local pipe = assert(io.popen('ls "' .. dir .. '"'))
@@ -231,10 +231,11 @@ for d, dir in ipairs(DIRS) do
 		local src = f:read("*a")
 		f:close()
 		local bad = problems(names[i], src)
-		if d ~= 2 then for _, p in ipairs(controllerProblems(names[i], src)) do bad[#bad + 1] = p end end
+		-- ForeverGo_Touch and ForeverGo_Fishing load in touch mode only.
+		if d % 2 == 1 then for _, p in ipairs(controllerProblems(names[i], src)) do bad[#bad + 1] = p end end
 		if #bad > 0 then error(table.concat(bad, "\n")) end
 	end
 end
 for name, read in pairs(GRID_FILES) do assert(read == 1, name .. " is read") end
-assert(found > 25, "addon lua in all three folders")
+assert(found > 25, "addon lua in all four folders")
 print("forbidden_spec ok")

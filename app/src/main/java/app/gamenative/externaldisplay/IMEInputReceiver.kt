@@ -198,10 +198,12 @@ class IMEInputReceiver(
      */
     fun pasteText(text: String) {
         if (text.isEmpty()) return
-        xServer.lock(XServer.Lockable.WINDOW_MANAGER).use {
-            xServer.selectionManager.offerClipboardText(text, xServer.windowManager.rootWindow)
-        }
         typing.execute {
+            // Not on the main thread: this writes to the clipboard's old owner, and a program that stopped reading holds up both
+            // that write and the lock.
+            xServer.lock(XServer.Lockable.WINDOW_MANAGER).use {
+                xServer.selectionManager.offerClipboardText(text, xServer.windowManager.rootWindow)
+            }
             Thread.sleep(PASTE_DELAY_MS)
             xServer.injectKeyPress(XKeycode.KEY_CTRL_L, 0)
             xServer.injectKeyPress(XKeycode.KEY_V, 0)

@@ -1,6 +1,6 @@
 package app.gamenative.wow.touch
 
-/** The beacon payload (cells 4-28 as bits 0-24). */
+/** The addon's state, bits 0 to 24 (Beacon.lua, encode). */
 @JvmInline
 value class BeaconState(val bits: Int) {
     private fun bit(i: Int) = bits shr i and 1 == 1
@@ -29,36 +29,8 @@ value class BeaconState(val bits: Int) {
     val reload get() = bit(24)
 }
 
-object BeaconCodec {
-    const val CELLS = 31
-    const val CELL_PX = 4
-    const val PAYLOAD = 25
-    private const val FIRST = 4
-    private const val PARITY = 29
-    private const val END = 30
-    private val SYNC = booleanArrayOf(true, false, true, true)
-
-    /** 31 cells -> payload bits (cell 4 = bit 0), or null on a bad sync, parity or end cell. */
-    fun decode(cells: BooleanArray): Int? {
-        if (cells.size != CELLS) return null
-        if (SYNC.indices.any { cells[it] != SYNC[it] }) return null
-        if (!cells[END]) return null
-
-        var bits = 0
-        var ones = 0
-        for (i in 0 until PAYLOAD) {
-            if (!cells[FIRST + i]) continue
-            bits = bits or (1 shl i)
-            ones++
-        }
-        if ((ones % 2 == 1) != cells[PARITY]) return null
-
-        return bits
-    }
-}
-
-/** Shared v2 rect: keyboard focus takes precedence over the live Use button. */
-data class BeaconUi(val movie: Boolean, val edit: Box?, val use: Box? = null) {
+/** The rest of the message. One rect: keyboard focus takes precedence over the live Use button. */
+data class BeaconUi(val movie: Boolean, val edit: Box?, val use: Box? = null, val fishing: Boolean = false, val chat: Boolean = false, val strong: Boolean = false) {
     data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
     companion object {
@@ -67,75 +39,58 @@ data class BeaconUi(val movie: Boolean, val edit: Box?, val use: Box? = null) {
             val flags = bytes[0].toInt()
             val rect = if (flags and 6 != 0) Box(u16(1), u16(3), u16(5), u16(7)) else null
             val use = rect?.takeIf { flags and 6 == 4 && it.left < it.right && it.top < it.bottom }
-            return BeaconUi(flags and 1 != 0, if (flags and 2 != 0) rect else null, use)
+            return BeaconUi(flags and 1 != 0, if (flags and 2 != 0) rect else null, use, flags and 8 != 0, flags and 16 != 0, flags and 32 != 0)
         }
     }
 }
 
 /**
- * Strip v2 (Beacon.lua): 48 cells after the v1 cells, 3 bits each (red, green, blue on or off), most significant bit first.
- * Frame bytes: 'G', version 2, seq, chunk index * 16 + count, 12 payload bytes, Fletcher-16 over those 16 (sum2, sum1).
+ * The addon's message (Beacon.lua) on its line in the picture: 'G', version 3, four bytes of state (bit n in byte n / 8, lowest first,
+ * bit 25 says that the interface is on screen), 11 bytes for [BeaconUi] and the tap counts, and [sums] of those 17: a window over part of the line changes them.
  */
-object BeaconV2 {
-    const val FIRST_CELL = BeaconCodec.CELLS
-    const val CELLS = 48
-    const val CHUNK = 12
+object BeaconLine {
+    const val FIRST = 2
+    const val CELLS = 56
 
-    /** Payload byte with the count of taps on the hub's Quick Options (BeaconReader). */
+    /** Bytes of [Message.ui] with the count of taps on the hub's Quick Options (BeaconReader), and on its Fishing mode. */
     const val MENU_TAPS = 9
-    private const val BYTES = 18
-    private const val SUMMED = 16
+    const val FISHING_TAPS = 10
+    private const val BYTES = CELLS * 3 / 8
     private const val MAGIC = 0x47
-    private const val VERSION = 2
+    private const val VERSION = 3
+    private const val STATE = 2
+    private const val UI = 6
+    private const val UI_BYTES = 11
+    private const val SUMMED = UI + UI_BYTES
+    private const val SHOWN = 1 shl 25
 
-    class Frame(val seq: Int, val index: Int, val count: Int, val payload: ByteArray)
+    /** [bits] is null while the game's interface is hidden, as in a movie. */
+    class Message(val bits: Int?, val ui: ByteArray)
 
-    /** Cell values (red * 4 + green * 2 + blue) -> frame, or null on a bad magic, version, chunk header or checksum. [swapped] reads BGR cells. */
-    fun decode(cells: IntArray, swapped: Boolean = false): Frame? {
+    // 'G' and the first bit of the version, red and blue first.
+    private val STARTS = listOf(intArrayOf(2, 1, 6), intArrayOf(2, 4, 3))
+
+    /** Whether [cells] can be a message, though its checksum may fail. */
+    fun starts(cells: IntArray) = STARTS.any { start -> start.indices.all { cells[it] == start[it] } }
+
+    /** Pixel values (red * 4 + green * 2 + blue) -> message, or null on a bad magic, version or checksum. [swapped] reads blue first. */
+    fun decode(cells: IntArray, swapped: Boolean = false): Message? {
         if (cells.size != CELLS) return null
-        val bytes = IntArray(BYTES)
-        for (bit in 0 until BYTES * 8) {
-            val raw = cells[bit / 3]
-            val cell = if (swapped) (raw and 1 shl 2) or (raw and 2) or (raw shr 2 and 1) else raw
-            bytes[bit / 8] = bytes[bit / 8] shl 1 or (cell shr (2 - bit % 3) and 1)
-        }
-        if (bytes[0] != MAGIC || bytes[1] != VERSION) return null
+        val bytes = IntArray(BYTES).also { LineRow.unpack(cells, BYTES, swapped, it) }
+        val sums = (SUMMED until BYTES).fold(0) { acc, n -> acc shl 8 or bytes[n] }
+        if (bytes[0] != MAGIC || bytes[1] != VERSION || sums != sums(bytes)) return null
 
-        var (a, b) = 0 to 0
-        for (n in 0 until SUMMED) {
-            a = (a + bytes[n]) % 255
-            b = (b + a) % 255
-        }
-        val (index, count) = (bytes[3] shr 4) to (bytes[3] and 15)
-        if (bytes[16] != b || bytes[17] != a || count == 0 || index >= count) return null
-
-        return Frame(bytes[2], index, count, ByteArray(CHUNK) { bytes[4 + it].toByte() })
+        val state = (3 downTo 0).fold(0) { acc, n -> acc shl 8 or bytes[STATE + n] }
+        return Message((state and SHOWN - 1).takeIf { state and SHOWN != 0 }, ByteArray(UI_BYTES) { bytes[UI + it].toByte() })
     }
 
-    /** Collects one seq's chunks and returns the whole message once, when its last missing chunk arrives. */
-    class Assembler {
-        private var seq = -1
-        private var parts = arrayOfNulls<ByteArray>(0)
-        private var done = false
-
-        fun add(frame: Frame): ByteArray? {
-            if (frame.seq != seq || frame.count != parts.size) {
-                seq = frame.seq
-                parts = arrayOfNulls(frame.count)
-                done = false
-            }
-            if (done) return null
-            parts[frame.index] = frame.payload
-            if (parts.any { it == null }) return null
-
-            done = true
-            return ByteArray(parts.size * CHUNK).also { out -> parts.forEachIndexed { i, part -> part!!.copyInto(out, i * CHUNK) } }
+    /** The sum of the running sums, then the sum, two bytes each. */
+    internal fun sums(bytes: IntArray): Int {
+        var (a, b) = 0 to 0
+        for (n in 0 until SUMMED) {
+            a += bytes[n]
+            b += a
         }
-
-        fun reset() {
-            seq = -1
-            parts = arrayOfNulls(0)
-            done = false
-        }
+        return b shl 16 or a
     }
 }

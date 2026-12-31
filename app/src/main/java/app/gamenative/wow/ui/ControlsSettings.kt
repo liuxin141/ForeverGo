@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
 import app.gamenative.ui.component.UiModeLabels
+import app.gamenative.wow.FishingMode
 import app.gamenative.wow.input.ControllerPaddles
 import app.gamenative.wow.input.KeyboardAppTyping
 import app.gamenative.wow.touch.TouchLayoutStore
@@ -57,12 +59,15 @@ import app.gamenative.wow.touch.TouchSpec
 import app.gamenative.wow.touch.UiMode
 import app.gamenative.wow.ui.components.FwButton
 import app.gamenative.wow.ui.components.FwButtonKind
+import app.gamenative.wow.ui.components.FwCheckbox
+import app.gamenative.wow.ui.components.FwDialog
 import app.gamenative.wow.ui.components.FwGroup
 import app.gamenative.wow.ui.components.FwIcons
 import app.gamenative.wow.ui.components.FwNavRow
 import app.gamenative.wow.ui.components.FwPickCard
 import app.gamenative.wow.ui.components.FwSettingRow
 import app.gamenative.wow.ui.components.FwSlider
+import app.gamenative.wow.ui.components.FwSwitchNavRow
 import app.gamenative.wow.ui.components.FwSwitchRow
 import app.gamenative.wow.ui.components.LocalTips
 import app.gamenative.wow.ui.components.keepInnerFocus
@@ -77,30 +82,55 @@ internal fun ControlsPane(onOpen: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(TouchSettings.uiMode(context)) }
     var vibration by remember { mutableStateOf(TouchSettings.bool(context, TouchOption.HAPTICS)) }
+    var fishing by remember { mutableStateOf(FishingMode.wanted(context)) }
+    var virtualPad by remember { mutableStateOf(TouchSettings.virtualPad(context)) }
+    var asking by remember { mutableStateOf(false) }
     val gestures = remember { GESTURES.count { TouchSettings.bool(context, it) } }
 
     val twoColumns = !isOneColumn()
     val tall = if (twoColumns) Modifier.heightIn(min = 64.dp) else Modifier
+
+    if (asking) {
+        FishingOptIn(
+            onOn = {
+                asking = false
+                fishing = true
+                FishingMode.setWanted(context, true)
+                // Room for the upright screen is made when the game starts.
+                NextPlay.pending = true
+            },
+            onCancel = { asking = false },
+        )
+    }
 
     // The label is nearer to its cards than the cards are to the rest.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsHeading(stringResource(R.string.fw_set_play_with), stringResource(R.string.fw_set_play_with_tip))
 
         // The same UI mode as the in-game Quick Menu.
-        Row(Modifier.height(IntrinsicSize.Min).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            UiMode.entries.forEach { choice ->
-                FwPickCard(
-                    title = stringResource(UiModeLabels.getValue(choice)),
-                    selected = choice == mode,
-                    onClick = {
-                        mode = choice
-                        TouchSettings.setUiMode(context, choice)
-                    },
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 68.dp),
-                    icon = UI_MODE_ICONS.getValue(choice),
-                    tall = true,
-                    tight = !twoColumns,
-                )
+        val modes = remember(virtualPad) { TouchSettings.uiModes(context) }
+        val five = modes.size > 4
+        val gap = if (five) 10.dp else 12.dp
+        val rows = if (twoColumns || !five) listOf(modes) else modes.chunked(2)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            rows.forEach { row ->
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { choice ->
+                        FwPickCard(
+                            title = stringResource(UiModeLabels.getValue(choice)),
+                            selected = choice == mode,
+                            onClick = {
+                                mode = choice
+                                TouchSettings.setUiMode(context, choice)
+                            },
+                            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 68.dp),
+                            icon = UI_MODE_ICONS.getValue(choice),
+                            tall = true,
+                            tight = five || !twoColumns,
+                        )
+                    }
+                    if (!twoColumns && row.size < 2) Spacer(Modifier.weight(1f))
+                }
             }
         }
     }
@@ -156,9 +186,88 @@ internal fun ControlsPane(onOpen: (SettingsPage) -> Unit) {
         // In the left card it would push the rows of the two cards out of line.
         if (twoColumns && problem != null) FwGroup { problem() }
     }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsHeading(stringResource(R.string.fw_set_extra_modes))
+
+        FwGroup {
+            FwSwitchNavRow(
+                stringResource(R.string.fw_fishing_mode),
+                fishing,
+                { on -> if (on) asking = true else { fishing = false; FishingMode.setWanted(context, false) } },
+                { onOpen(SettingsPage.FISHING) },
+                tall,
+                icon = FwIcons.Fishing,
+            )
+
+            FwSwitchNavRow(
+                stringResource(R.string.fw_qm_ui_mode_virtual_pad),
+                virtualPad,
+                {
+                    virtualPad = it
+                    TouchSettings.setVirtualPad(context, it)
+                    mode = TouchSettings.uiMode(context)
+                    // Room for the smaller picture is made when the game starts.
+                    NextPlay.pending = true
+                },
+                { onOpen(SettingsPage.VIRTUAL_PAD) },
+                tall,
+                icon = FwIcons.Phone,
+            )
+        }
+    }
 }
 
-private val UI_MODE_ICONS = mapOf(UiMode.AUTO to FwIcons.Auto, UiMode.TOUCH to FwIcons.Touch, UiMode.PAD to FwIcons.Controller, UiMode.DESKTOP to FwIcons.Desktop)
+/** Settings, Controls, Fishing mode. Its switch is on the row that opens this, and the rows do nothing without it. */
+@Composable
+internal fun FishingPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val wanted = FishingMode.wanted(context)
+    var starts by remember { mutableStateOf(FishingMode.startsGame(context)) }
+    var bite by remember { mutableStateOf(FishingMode.vibrates(context)) }
+    SettingsPageHeader(stringResource(R.string.fw_fishing_mode), onBack)
+
+    FwGroup {
+        FwSwitchRow(
+            stringResource(R.string.fw_fishing_start),
+            starts,
+            {
+                starts = it
+                FishingMode.setStartsGame(context, it)
+                NextPlay.pending = true
+            },
+            enabled = wanted,
+            icon = FwIcons.Play,
+        )
+
+        FwSwitchRow(
+            stringResource(R.string.fw_fishing_bite),
+            bite,
+            {
+                bite = it
+                FishingMode.setVibrates(context, it)
+                NextPlay.pending = true
+            },
+            enabled = wanted,
+            icon = FwIcons.Vibration,
+        )
+    }
+}
+
+/** Asked each time the fishing mode is switched on: the warning, with a box to tick first. The mode is switched on nowhere else. */
+@Composable
+private fun FishingOptIn(onOn: () -> Unit, onCancel: () -> Unit) {
+    var understood by remember { mutableStateOf(false) }
+    FwDialog(stringResource(R.string.fw_fishing_ask), stringResource(R.string.fw_fishing_warning), stringResource(R.string.fw_fishing_turn_on), onOn, onCancel, confirmEnabled = understood) {
+        FwCheckbox(stringResource(R.string.fw_fishing_understand), understood, { understood = it }, maxLines = 3)
+    }
+}
+
+private val UI_MODE_ICONS = mapOf(
+    UiMode.AUTO to FwIcons.Auto, UiMode.TOUCH to FwIcons.Touch,
+    UiMode.PAD to FwIcons.Controller, UiMode.VIRTUAL_PAD to FwIcons.Layout,
+    UiMode.DESKTOP to FwIcons.Desktop,
+)
 
 /** The first connected controller's name, kept up to date while it's shown. */
 @Composable

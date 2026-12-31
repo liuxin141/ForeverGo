@@ -29,8 +29,16 @@ data class InstalledAddon(
     val dismissed: Boolean = false,
     /** The app's ForeverGo addon. Shown as built-in; not removed or replaced. */
     val bundled: Boolean = false,
+    /** Starred by the player: first in the installed list. */
+    val favorite: Boolean = false,
 ) {
     val linked: Boolean get() = source?.provider == ProviderIds.CURSEFORGE || source?.provider == ProviderIds.GITHUB
+
+    /**
+     * Only a copy the app downloaded says which file it is. One found on disk may be newer than its source's, or changed by
+     * hand, so its update waits for a tap.
+     */
+    val updatesByItself: Boolean get() = linked && !bundled && source?.fileId != null
 }
 
 /** Folders TouchAddonInstaller writes (`TouchSpec.ADDON_FOLDERS`), by exact name: a player's own `ForeverGo_Plugin` is theirs. Compared without case. */

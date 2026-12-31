@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">Удаление копии…</string>
     <string name="fw_storage_delete_failed">Не удалось удалить копию: %1$s</string>
     <string name="fw_storage_needs_access">Для копирования в общую память или из неё нужен \"Доступ ко всем файлам\". Если игра окажется в памяти приложения, потом доступ можно отключить.</string>
+    <string name="fw_drive_needs_restart">Android разрешит ForeverGo использовать этот USB-накопитель только после перезапуска ForeverGo.</string>
+    <string name="fw_restart_app">Перезапустить ForeverGo</string>
     <string name="fw_storage_blocked_game">Сначала закройте игру.</string>
     <string name="fw_storage_blocked_download">Сначала завершите или отмените загрузку.</string>
     <string name="fw_storage_blocked_busy">Подождите, пока ForeverGo закончит текущую задачу.</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">Добавлен вами</string>
     <string name="fw_driver_note_newer">Новее</string>
     <string name="fw_driver_note_newest">Самый новый</string>
+    <string name="fw_driver_note_untested">Ещё не проверен</string>
     <string name="fw_wrapper_tip">Связь игры и драйвера</string>
     <string name="fw_fine_tuning">Тонкая настройка</string>
     <string name="fw_fine_tuning_changed">Изменено: %1$d</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">Показать подсказки</string>
     <string name="fw_set_next_play">Применится при запуске</string>
     <string name="fw_set_play_with">Чем играть</string>
+    <string name="fw_set_extra_modes">Дополнительные режимы</string>
     <string name="fw_set_play_with_tip">Авто переключает при подключении контроллера</string>
     <string name="fw_set_touch_controls_tip">Стик, кнопки и размеры</string>
     <string name="fw_set_touch_ui">Окна и HUD игры, удобные для касаний</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">Откроется GitHub</string>
     <string name="fw_set_credits">Благодарности и лицензии</string>
     <string name="fw_set_credits_tip">Проекты, на которых построен ForeverGo</string>
+    <string name="fw_set_license_texts">Тексты лицензий</string>
 </resources>

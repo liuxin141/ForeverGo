@@ -2,7 +2,6 @@ package app.gamenative.wow.touch
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -12,14 +11,11 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.PI
+import app.gamenative.wow.FishingMode
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
-
-// The auto-run pulse is a 1.6 s breath: ~15 Hz is smooth enough and keeps the overlay off every vsync for the whole run.
-private const val PULSE_FRAME_MS = 66L
 
 /** [autorun]: far forward push + release starts auto-run. [holdClick]: a still finger held in the zone right-clicks there. */
 class MoveStickView(
@@ -32,11 +28,13 @@ class MoveStickView(
 ) : View(context) {
     private val density = resources.displayMetrics.density
     // The layout scale lives on the tag, so a zone resized in the addon's Edit Mode resizes the stick without a new view.
-    private val scale get() = (tag as? Placed)?.scale ?: 1f
+    private val scale get() = ((tag as? Placed)?.scale ?: 1f).let { if (FishingMode.on) min(it, 1f) else it }
     private val radius get() = TouchSpec.STICK_R_DP * density * scale
     private val tapTravel = TouchSpec.TAP_MAX_TRAVEL_DP * density
     private val knobR get() = radius * TouchSpec.STICK_KNOB_FRAC
     private val travel get() = radius - knobR
+    // The upright screen's zone is so narrow that its share would cut the ring off.
+    private val restX get() = width * TouchSpec.STICK_REST_X_FRAC.let { if (FishingMode.on) max(it, (radius + 6 * density) / max(width, 1)) else it }
     private val badgeR get() = TouchSpec.AUTORUN_BADGE_R_DP * density * scale
     private val badgeDist = TouchSpec.AUTORUN_BADGE_DIST
     private val gold = intArrayOf(TouchSpec.STICK_GOLD_HI, TouchSpec.STICK_GOLD_MID, TouchSpec.STICK_GOLD_LO, TouchSpec.STICK_GOLD_MID, TouchSpec.STICK_GOLD_HI)
@@ -50,7 +48,7 @@ class MoveStickView(
     private val knobFill = paint(Paint.Style.FILL).apply { color = 0x99101014.toInt() }
     private val knobRim = paint(Paint.Style.STROKE, 1.5f * density).apply { color = TouchSpec.STICK_GOLD_HI }
 
-    private val badgeGlow = paint(Paint.Style.FILL).apply { color = TouchSpec.STICK_GOLD_HI; maskFilter = BlurMaskFilter(7f * density, BlurMaskFilter.Blur.NORMAL) }
+    private val badgeGlow = paint(Paint.Style.FILL).apply { color = TouchSpec.STICK_GOLD_HI }
     private val badgeFill = paint(Paint.Style.FILL).apply { color = 0xFF101014.toInt() }
     private val badgeRim = paint(Paint.Style.STROKE, 2f * density).apply { shader = SweepGradient(0f, 0f, gold, goldStops) }
     private val badgeIcon = paint(Paint.Style.STROKE, 2.5f * density).apply { color = TouchSpec.STICK_GOLD_HI }
@@ -84,13 +82,19 @@ class MoveStickView(
     private var armedAmt = 0f
     private var lastFrame = 0L
 
+    // Last drawn visual state, so sub-pixel finger jitter at full tilt does not redraw the full-screen overlay at 60-120 Hz.
+    private var drawnActive = false
+    private var drawnOffX = 0f
+    private var drawnOffY = 0f
+    private var drawnShowLock = false
+    private var drawnArmed = false
+
     private val hold = Runnable {
         if (pointerId < 0 || maxTravel >= tapTravel || pressedAny) return@Runnable
         held = true
         tick(HapticFeedbackConstants.LONG_PRESS)
         sink.rightClickAt(this, downX, downY)
     }
-    private val pulseTick = Runnable { invalidate() }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -101,7 +105,7 @@ class MoveStickView(
                 downX = event.x; downY = event.y; fingerX = downX; fingerY = downY
                 downTime = event.eventTime
                 maxTravel = 0f; pressedAny = false; held = false; stick = Stick(0f, 0f, 0f); showLock = false; armed = false; tilted = false
-                StickMath.origin(locked(), downX, downY, width * TouchSpec.STICK_REST_X_FRAC, height * TouchSpec.STICK_REST_Y_FRAC).let { (x, y) -> originX = x; originY = y }
+                StickMath.origin(locked(), downX, downY, restX, height * TouchSpec.STICK_REST_Y_FRAC).let { (x, y) -> originX = x; originY = y }
                 engaged = 1f
                 if (holdClick) postDelayed(hold, TouchSpec.HOLD_RIGHT_CLICK_MS.toLong())
                 // Locked, the finger is already off the fixed centre: it drives from the first frame.
@@ -114,7 +118,12 @@ class MoveStickView(
                 fingerX = event.getX(index); fingerY = event.getY(index)
                 maxTravel = maxOf(maxTravel, hypot(fingerX - downX, fingerY - downY))
                 steer()
-                invalidate()
+                val offX = stick.x * travel
+                val offY = -stick.y * travel
+                if (!drawnActive || showLock != drawnShowLock || armed != drawnArmed ||
+                    abs(offX - drawnOffX) >= 0.5f || abs(offY - drawnOffY) >= 0.5f) {
+                    invalidate()
+                }
             }
             MotionEvent.ACTION_UP -> {
                 val isTap = !held && event.eventTime - downTime < TouchSpec.TAP_MAX_MS && maxTravel < tapTravel && !pressedAny
@@ -179,23 +188,26 @@ class MoveStickView(
         val animating = (!active && engaged > 0f) || lockVis != lockTarget || armedAmt != armedTarget
         lastFrame = if (animating) now else 0L
 
-        val (restX, restY) = width * TouchSpec.STICK_REST_X_FRAC to height * TouchSpec.STICK_REST_Y_FRAC
+        val restY = height * TouchSpec.STICK_REST_Y_FRAC
         val cx = restX + (originX - restX) * engaged
         val cy = restY + (originY - restY) * engaged
         val alpha = TouchSpec.STICK_REST_ALPHA + (1f - TouchSpec.STICK_REST_ALPHA) * engaged
         val (offX, offY) = if (active) stick.x * travel to -stick.y * travel else 0f to 0f
+        drawnActive = active
+        drawnOffX = offX
+        drawnOffY = offY
+        drawnShowLock = showLock
+        drawnArmed = armed
         val badgeOff = StickMath.badgeOffsetY(radius, badgeDist)
 
         drawBase(canvas, cx, cy, alpha)
         drawKnob(canvas, cx + offX, cy + offY, alpha)
         if (lockVis > 0f) drawBadge(canvas, cx, cy + badgeOff, 1f + 0.3f * armedAmt, lockVis, armedAmt)
-        // While auto-running the badge sits in the knob, not above the stick.
+        // While auto-running, draw a static badge in the knob so the overlay stays idle and LTPO panels can step down to 30/60 Hz.
         if (autoRunning) {
-            val pulse = 0.5f + 0.5f * sin(now / 1e9 * 2 * PI / 1.6).toFloat()
-            drawBadge(canvas, cx + offX, cy + offY, knobR / badgeR * (1f + 0.06f * pulse), 0.75f + 0.25f * pulse, 0.35f * pulse)
+            drawBadge(canvas, cx + offX, cy + offY, knobR / badgeR, 0.9f, 0.35f)
         }
-        removeCallbacks(pulseTick)
-        if (animating) postInvalidateOnAnimation() else if (autoRunning) postDelayed(pulseTick, PULSE_FRAME_MS)
+        if (animating) postInvalidateOnAnimation()
     }
 
     private fun drawBase(canvas: Canvas, x: Float, y: Float, alpha: Float) {
@@ -223,7 +235,7 @@ class MoveStickView(
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(size, size)
-        if (glow > 0f) { badgeGlow.alpha = (glow * alpha * 230).toInt(); canvas.drawCircle(0f, 0f, badgeR * 1.15f, badgeGlow) }
+        if (glow > 0f) { badgeGlow.alpha = (glow * alpha * 85).toInt(); canvas.drawCircle(0f, 0f, badgeR * 1.22f, badgeGlow) }
         badgeFill.alpha = (alpha * 215).toInt()
         canvas.drawCircle(0f, 0f, badgeR, badgeFill)
         badgeRim.alpha = (alpha * 255).toInt()

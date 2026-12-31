@@ -25,10 +25,12 @@ import android.view.InputDevice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import app.gamenative.BuildConfig
+import app.gamenative.wow.FishingMode
 import app.gamenative.wow.GameCloser
 import app.gamenative.wow.GraphicsDrivers
 import app.gamenative.wow.GraphicsRecovery
 import app.gamenative.wow.WrapperArchive
+import app.gamenative.wow.isGameNativeWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -79,6 +81,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.gamenative.PluviaApp
+import app.gamenative.SessionCleanupJob
 import app.gamenative.PrefManager
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.events.AndroidEvent
@@ -88,10 +91,13 @@ import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.QuickMenuAction
 import app.gamenative.ui.component.parseBooleanExtra
 import app.gamenative.ui.component.parsePositiveFpsLimit
+import app.gamenative.wow.GameScreen
 import app.gamenative.wow.touch.BatterySaver
 import app.gamenative.wow.touch.SessionMode
 import app.gamenative.wow.touch.TouchSession
 import app.gamenative.wow.touch.WowTouchLayer
+import app.gamenative.wow.touch.holdsMouse
+import app.gamenative.wow.touch.isMouseMovement
 import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.data.PerformanceHudSize
 import app.gamenative.ui.data.XServerState
@@ -113,8 +119,10 @@ import app.gamenative.utils.BrightnessManager
 import app.gamenative.utils.downloader.WinComponentDownloader
 import app.gamenative.utils.WineProcessSnapshotHelper
 import app.gamenative.wow.input.KeyboardAppTyping
+import app.gamenative.wow.install.RegistryRepair
 import app.gamenative.wow.ui.BackPressGuard
 import com.winlator.alsaserver.ALSAClient
+import com.winlator.container.BasePrefix
 import com.winlator.container.Container
 import com.winlator.container.ContainerFiles
 import com.winlator.container.ContainerManager
@@ -235,6 +243,9 @@ internal object GameLaunch {
 
     @Synchronized fun isCurrent(launch: Long) = live && launch == id
 
+    /** A game is starting, running or closing. */
+    @Synchronized fun isLive() = live
+
     /** A newer start has begun since [launch]. */
     @Synchronized fun superseded(launch: Long) = launch != id
 
@@ -347,10 +358,13 @@ private fun buildEssentialProcessAllowlist(): Set<String> {
 private object DesktopPointer {
     var held = false
     var focused = false
+    /** A real mouse moved since the game's window got the focus. */
+    var mouseMoved = false
 
     fun reset() {
         held = false
         focused = false
+        mouseMoved = false
     }
 }
 
@@ -417,11 +431,11 @@ fun XServerScreen(
         PluviaApp.setActiveSuspendPolicy(suspendPolicy)
     }
 
-    PluviaApp.events.emit(
-        AndroidEvent.SetAllowedOrientation(
-            PrefManager.allowedOrientation,
-        ),
-    )
+    if (container.isTouchscreenMode) {
+        app.gamenative.wow.VirtualPadMode.follow(context)
+    } else {
+        PluviaApp.events.emit(AndroidEvent.SetAllowedOrientation(PrefManager.allowedOrientation))
+    }
 
     val xServerState = rememberSaveable(stateSaver = XServerState.Saver) {
         mutableStateOf(
@@ -495,11 +509,11 @@ fun XServerScreen(
     var hasPhysicalController by remember { mutableStateOf(false) }
     var hasPhysicalKeyboard by remember { mutableStateOf(false) }
     var hasPhysicalMouse by remember { mutableStateOf(false) }
-    fun desktopMouseWanted() = DesktopPointer.focused && !showQuickMenu && container.isTouchscreenMode &&
-        TouchSession.mode == SessionMode.DESKTOP && hasPhysicalMouse
+    fun desktopMouseWanted() = DesktopPointer.focused && !showQuickMenu && container.isTouchscreenMode && hasPhysicalMouse &&
+        holdsMouse(TouchSession.mode, DesktopPointer.mouseMoved, typing = PluviaApp.imeInputReceiver?.hasFocus() == true, fishing = FishingMode.on)
 
     fun shouldShowMouseCursor(): Boolean {
-        // WoW stays touchscreen, which hides the X cursor. Desktop with a mouse keeps it drawn.
+        // WoW stays touchscreen, which hides the X cursor. A captured mouse keeps it drawn.
         // Gamepad input hides it again; a touch or other real pointer input shows it (#107).
         return (desktopMouseWanted() || !container.isTouchscreenMode || currentGestureConfig.showCursorInTouchscreenMode) &&
             xServerView?.getxServer()?.isCursorAutoHidden != true
@@ -658,8 +672,10 @@ fun XServerScreen(
 
     fun applyLsfgMultiplier(mult: Int) {
         lsfgMultiplier = LsfgQuickMenuHelper.sanitizeMultiplier(mult)
-        applyLsfgSettings()
+        // Clear any surface refresh-rate vote BEFORE pushing FrameGen settings so the native pacer
+        // does not read a stale lowered refresh rate when switching from a 60 FPS cap to 2x+.
         applyFpsLimiterToEngines(effectiveFpsLimit())
+        applyLsfgSettings()
     }
 
     fun applyLsfgFlowScale(scale: Float) {
@@ -693,7 +709,9 @@ fun XServerScreen(
         if (host.width <= 0 || host.height <= 0 || hud.width <= 0 || hud.height <= 0) return
 
         val maxX = (host.width - hud.width).coerceAtLeast(0).toFloat()
-        val maxY = (host.height - hud.height).coerceAtLeast(0).toFloat()
+        // Over the Virtual pad it stays in the game's picture, which the touchpad covers.
+        val picture = PluviaApp.touchpadView?.height?.takeIf { it > 0 && app.gamenative.wow.VirtualPadMode.on } ?: host.height
+        val maxY = (picture - hud.height).coerceAtLeast(0).toFloat()
         val margin = 12 * context.resources.displayMetrics.density
         var savedX = PrefManager.performanceHudXFraction
         var savedY = PrefManager.performanceHudYFraction
@@ -706,6 +724,14 @@ fun XServerScreen(
             PrefManager.performanceHudPositionMigrated = true
         }
 
+        // Upright it is under the camera, between the game's frames, or below them when it is wider than that gap. Never saved.
+        if (app.gamenative.wow.FishingMode.on && host.height > host.width) {
+            val density = context.resources.displayMetrics.density
+            hud.x = maxX / 2
+            hud.y = (if (hud.width <= 70 * density) 39 else 226) * density
+            return
+        }
+
         // Only a drag writes the position: writing back here would persist a clamp or a transient host size.
         val (x, y) = performanceHudPosition(savedX, savedY, maxX, maxY, margin)
         hud.x = x
@@ -714,6 +740,7 @@ fun XServerScreen(
 
     fun savePerformanceHudPosition() {
         val host = performanceHudHost ?: return
+        if (app.gamenative.wow.FishingMode.on || app.gamenative.wow.VirtualPadMode.on) return
         val hud = performanceHudView ?: return
         val maxX = (host.width - hud.width).coerceAtLeast(0).toFloat()
         val maxY = (host.height - hud.height).coerceAtLeast(0).toFloat()
@@ -925,7 +952,7 @@ fun XServerScreen(
     }
 
     val tryCapturePointer: () -> Boolean = {
-        // WoW's container is always touchscreen, so capture used to never run. Desktop with a mouse is the exception.
+        // WoW's container is always touchscreen, so capture used to never run. A mouse in use is the exception.
         val desktop = desktopMouseWanted()
         if (!showQuickMenu && (!container.isTouchscreenMode || desktop)) {
             val pad = PluviaApp.touchpadView
@@ -943,7 +970,11 @@ fun XServerScreen(
                 }
                 if (still) {
                     current.isFocusableInTouchMode = true
-                    current.setOnCapturedPointerListener(current)
+                    current.setOnCapturedPointerListener { pad, event ->
+                        val pointer = PluviaApp.xServerView?.getxServer()?.pointer
+                        if (pointer != null && WowTouchLayer.takesClick(event, pointer.clampedX.toInt(), pointer.clampedY.toInt())) return@setOnCapturedPointerListener true
+                        current.onCapturedPointer(pad, event).also { if (event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) TouchSession.onMouseClick() }
+                    }
                 }
                 current.requestFocus()
                 current.requestPointerCapture()
@@ -1244,15 +1275,25 @@ fun XServerScreen(
             }
         }
 
+        // Posted: most slot changes are followed by a refresh of their own, only the delayed assignment is not.
+        val slotsListener = ControllerManager.OnSlotsChangedListener {
+            view.post { xServerView?.getxServer()?.winHandler?.refreshChangedControllers() }
+        }
+
         DesktopPointer.reset()
         DesktopPointer.focused = view.hasWindowFocus()
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (!hasFocus) releaseHeldInput()
             DesktopPointer.focused = hasFocus
+            DesktopPointer.mouseMoved = false
             syncDesktopPointer()
         }
         view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        // Captured movement goes to the focused view, so while the on-screen keyboard has the focus the mouse is Android's.
+        val typingListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> syncDesktopPointer() }
+        view.viewTreeObserver.addOnGlobalFocusChangeListener(typingListener)
         val unlistenMode = TouchSession.listen { syncDesktopPointer() }
+        ControllerManager.getInstance().addOnSlotsChangedListener(slotsListener)
         inputManager.registerInputDeviceListener(deviceListener, null)
         ControllerManager.getInstance().resetSessionActivity()
         scanForExternalDevices()
@@ -1260,7 +1301,9 @@ fun XServerScreen(
         onDispose {
             unlistenMode()
             if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnGlobalFocusChangeListener(typingListener)
             inputManager.unregisterInputDeviceListener(deviceListener)
+            ControllerManager.getInstance().removeOnSlotsChangedListener(slotsListener)
             DesktopPointer.held = false
             PluviaApp.touchpadView?.releasePointerCapture()
             DesktopPointer.reset()
@@ -1276,22 +1319,50 @@ fun XServerScreen(
         if (BackPressGuard.onCallback(SystemClock.uptimeMillis())) gameBack()
     }
 
+    DisposableEffect(xServerView) {
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val view = xServerView as? View ?: return
+                val display = view.display ?: return
+                if (display.displayId != displayId) return
+                val hz = display.refreshRate
+                if (hz.isFinite() && hz > 1f) {
+                    (xServerView?.renderer as? com.winlator.renderer.VulkanRenderer)
+                        ?.setFrameGenerationRefreshRate(hz)
+                }
+                detectedMaxRefreshRateHz = detectMaxRefreshRateHz(context, view)
+            }
+        }
+        dm?.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { dm?.unregisterDisplayListener(listener) }
+    }
+
+    // vsync.txt is only read by the legacy LSFG layer; skip 1 Hz disk writes on the native backend. The player can switch in the game.
+    fun syncVsyncClock() {
+        if (isLsfgAvailable && !LsfgVkManager.isNativeBackend(container)) LsfgVkManager.startVsyncClock(context, container)
+        else LsfgVkManager.stopVsyncClock()
+    }
+
     DisposableEffect(container) {
         registerBackAction(gameBack)
-        if (isLsfgAvailable) {
-            LsfgVkManager.startVsyncClock(context, container)
-        }
+        syncVsyncClock()
         onDispose {
             Timber.d("XServerScreen leaving, clearing back action")
             LsfgVkManager.stopVsyncClock()
             LsfgVkManager.releaseNativeRuntime(xServerView?.renderer)
             removePerformanceHud()
             performanceHudHost = null
+            // The launcher is never upright, a game left running behind it or not.
+            app.gamenative.wow.VirtualPadMode.end()
             imeInputReceiver?.hideKeyboard()
             imeInputReceiver = null
             if (!PluviaApp.keepAlive) {
                 // No game is left running, so there's no launch to follow, even when exit() never ran.
                 GraphicsRecovery.ended()
+                app.gamenative.wow.FishingMode.set(false)
                 runCatching { xServerView?.getxServer()?.winHandler?.stop() }
                 app.gamenative.wow.debug.SessionTelemetry.stop("game_screen_closed")
                 app.gamenative.wow.debug.WineFlightRecorder.finish("game_screen_closed")
@@ -1473,6 +1544,10 @@ fun XServerScreen(
                             hideInputControls()
                             areControlsVisible = false
                         }
+                    }
+                    // A pad's own touchpad shows up as a mouse of the same make: it stays Android's.
+                    if (isMouseMovement(it.event) && ControllerManager.getInstance().detectedDevices.none { pad -> pad.vendorId == device.vendorId && pad.productId == device.productId }) {
+                        DesktopPointer.mouseMoved = true
                     }
                     tryCapturePointer()
                 }
@@ -1705,7 +1780,7 @@ fun XServerScreen(
                     ?.getComponent<XServerComponent>(XServerComponent::class.java)
                     ?.xServer
             val xServerToUse = existingXServer ?: XServer(
-                ScreenInfo(xServerState.value.screenSize),
+                ScreenInfo(GameScreen.startSize(context, xServerState.value.screenSize)),
                 usrGlibc,
                 false,
             )
@@ -1719,6 +1794,7 @@ fun XServerScreen(
             } else {
                 XServerView(context, xServerToUse, container.displayRenderer)
             }
+            (xServerViewInstance as? XServerView)?.let { GameScreen.attach(context, xServerToUse, xServerState.value.screenSize, it.holder) }
             val xServerView = xServerViewInstance.apply {
                 xServerView = this
                 // Before the setup below starts the game, so it never runs uncapped.
@@ -1956,6 +2032,7 @@ fun XServerScreen(
                     wineSetup.submit {
                         try {
                             if (!GameLaunch.isCurrent(launch)) return@submit
+                            SessionCleanupJob.onSessionStarted(context)
                             val containerManager = ContainerManager(context)
                             // Configure WinHandler with container's input API settings
                             val handler = getxServer().winHandler
@@ -2062,7 +2139,9 @@ fun XServerScreen(
                                 )
                             }
 
+                            GameScreen.forget(context, File(ImageFs.find(context).rootDir, ImageFs.WINEPREFIX + "/user.reg"))
                             changeWineAudioDriver(xServerState.value.audioDriver, container, ImageFs.find(context))
+                            keepRegistry(container)
                             setImagefsContainerVariant(context, container)
                             if (!GameLaunch.isCurrent(launch)) return@submit
                             val environment = setupXEnvironment(
@@ -2104,6 +2183,8 @@ fun XServerScreen(
                                 Timber.e(cleanupEx, "Error cleaning up environment after setup failure")
                             }
                             PluviaApp.xEnvironment = null
+                            // exit() may never run for it, and SessionCleanupJob leaves a live launch alone.
+                            GameLaunch.end()
                             onGameLaunchError?.invoke("Failed to setup wine: ${e.message}")
                             SnackbarManager.show(context.getString(R.string.fw_game_setup_failed))
                         }
@@ -2112,11 +2193,19 @@ fun XServerScreen(
             }
             PluviaApp.xServerView = xServerView
 
+            val initialVpadHeight = if (container.isTouchscreenMode && app.gamenative.wow.touch.TouchSettings.uiMode(context) == app.gamenative.wow.touch.UiMode.VIRTUAL_PAD) {
+                val cfg = app.gamenative.wow.touch.VirtualPadPrefs.load(context)
+                val b = app.gamenative.wow.touch.VirtualPadLayout.computeBounds(dm.widthPixels, dm.heightPixels, dm.density, config = cfg)
+                if (b.split && b.gameBottom > 0) b.gameBottom else ViewGroup.LayoutParams.MATCH_PARENT
+            } else {
+                ViewGroup.LayoutParams.MATCH_PARENT
+            }
             val gameHost = FrameLayout(context).apply {
-                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, initialVpadHeight, android.view.Gravity.TOP)
             }
             frameLayout.addView(gameHost)
             gameHost.addView(xServerView as View)
+            PluviaApp.touchpadView?.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, initialVpadHeight, android.view.Gravity.TOP)
             frameLayout.addView(PluviaApp.touchpadView)
 
             PluviaApp.inputControlsManager = InputControlsManager(context)
@@ -2204,6 +2293,7 @@ fun XServerScreen(
                     { PluviaApp.imeInputReceiver?.hideKeyboard() },
                     { PluviaApp.imeInputReceiver?.pasteText(it) },
                     openQuickMenu,
+                    gameHost = gameHost,
                 )
                 syncDesktopPointer()
             }
@@ -2371,7 +2461,10 @@ fun XServerScreen(
                 onFlowScaleChanged = ::applyLsfgFlowScale,
                 onPerformanceModeChanged = ::applyLsfgPerformanceMode,
                 // The Present pacer is on for native and off for legacy.
-                onBackendApplied = { applyFpsLimiterToEngines(effectiveFpsLimit()) },
+                onBackendApplied = {
+                    applyFpsLimiterToEngines(effectiveFpsLimit())
+                    syncVsyncClock()
+                },
             ),
             onAnimationComplete = { isMenuVisible ->
                 if (isMenuVisible) {
@@ -3018,7 +3111,10 @@ private fun endSession(
         if (!GameLaunch.superseded(ended)) runCatching { app.gamenative.wow.touch.TouchCVars.restoreLast() }.onFailure { Timber.e(it, "CVar restore failed") }
         app.gamenative.wow.debug.SessionTelemetry.flushNow()
         app.gamenative.wow.debug.WineFlightRecorder.flushNow()
-        if (!GameLaunch.superseded(ended)) PluviaApp.stopSessionService()
+        if (GameLaunch.superseded(ended)) return@launch
+
+        SessionCleanupJob.onSessionEnded(PluviaApp.instance)
+        PluviaApp.stopSessionService()
     }
 }
 
@@ -3081,6 +3177,9 @@ private suspend fun setupWineSystemFiles(
             dxwrapper = "vkd3d-" + xServerState.value.dxwrapperConfig?.get("vkd3dVersion"),
         )
     }
+
+    // Before anything below edits the registry: an edit could make a file that was cut short look whole.
+    repairRegistry(context, container, contentsManager, xServerState.value.wineInfo)
 
     // Before anything below changes the container's markers: this saves it.
     val needReextract = startDxWrapperSwap(
@@ -3187,6 +3286,51 @@ private suspend fun setupWineSystemFiles(
     MachineIdentityApply.applyToContainer(context, container)
 
     if (containerDataChanged) container.saveData()
+}
+
+private const val REGISTRY_REPAIR = "registryRepair"
+
+/**
+ * Puts registry files Wine can't read back, and has what the app wrote into them written again. The container remembers a repair until
+ * its end, so one that was cut short is finished at the next start. A failure leaves the files as they are and the start goes on.
+ */
+private fun repairRegistry(context: Context, container: Container, contentsManager: ContentsManager, wineInfo: WineInfo) {
+    try {
+        val wine = File(container.rootDir, ".wine")
+        val damaged = RegistryRepair.damaged(wine)
+        val unfinished = container.getExtra(REGISTRY_REPAIR).isNotEmpty()
+        if (damaged.isEmpty() && !unfinished) return
+        // A Wine that is still running writes its own registry when it ends.
+        if (ProcessHelper.listRunningWineProcesses().isNotEmpty()) return Timber.w("Registry not repaired while Wine runs: $damaged")
+        val plan = RegistryRepair.plan(wine) { BasePrefix.ensure(context, contentsManager, container.wineVersion) }
+        if (damaged.size > plan.size) Timber.w("Registry damaged and nothing to repair it with: ${damaged - plan.map { it.name }.toSet()}")
+        if (plan.isEmpty() && !unfinished) return
+
+        if (plan.isNotEmpty()) {
+            // Set before the files change. Empty is not the same as none: it has every component written again.
+            if (plan.any { !it.fromCopy }) container.putExtra("wincomponents", "")
+            container.putExtra(REGISTRY_REPAIR, "1")
+            container.saveData()
+            RegistryRepair.replace(wine, plan)
+            Timber.w("Registry repaired: ${plan.joinToString { "${it.name} from ${if (it.fromCopy) "the last copy" else "a new Windows folder"}" }}")
+        }
+        // Marks the fonts as written to system.reg.
+        File(container.rootDir, ".config/corefonts.added").delete()
+        WineUtils.applySystemTweaks(context, wineInfo)
+        listOf("desktopTheme", "audioDriver", "startupSelection", REGISTRY_REPAIR).forEach { container.putExtra(it, null) }
+        container.saveData()
+    } catch (e: Exception) {
+        Timber.e(e, "Registry repair failed")
+    }
+}
+
+/** Never blocks a launch. */
+private fun keepRegistry(container: Container) {
+    try {
+        if (ProcessHelper.listRunningWineProcesses().isEmpty()) RegistryRepair.keep(File(container.rootDir, ".wine"))
+    } catch (e: Exception) {
+        Timber.w(e, "Registry copy failed")
+    }
 }
 
 private suspend fun applyGeneralPatches(
@@ -3836,6 +3980,7 @@ private suspend fun extractGraphicsDriverFiles(
         if (graphicsDriver.startsWith("wrapper", ignoreCase = true) &&
             (ALWAYS_REEXTRACT || firstTimeBoot || installId != lastInstalled || archive?.installed(root) == false)
         ) {
+            val updatesInstalled = !ALWAYS_REEXTRACT && !firstTimeBoot && archive?.updatesInstalled(root, lastInstalled) == true
             // A failed switch may leave a mixture of files. Retry even if the user switches back.
             container.putExtra("lastInstalledMainWrapper", "")
             container.saveData()
@@ -3851,8 +3996,8 @@ private suspend fun extractGraphicsDriverFiles(
                 if (profile != null) manager.applyContent(profile)
                 else extractGraphicsDriverComponent(context, id, root)
             }
-            extractGraphicsDriverComponent(context, "extra_libs", root)
-            if (container.wineVersion.contains("arm64ec") && !graphicsDriverConfig.getBoolean("mali", false) &&
+            if (!updatesInstalled) extractGraphicsDriverComponent(context, "extra_libs", root)
+            if (!updatesInstalled && container.wineVersion.contains("arm64ec") && !graphicsDriverConfig.getBoolean("mali", false) &&
                 GPUInformation.getRenderer(null, null)?.contains("Mali") != true
             ) {
                 extractGraphicsDriverComponent(context, "zink_dlls", File(root, ImageFs.WINEPREFIX + "/drive_c/windows"))
@@ -3905,7 +4050,7 @@ private suspend fun extractGraphicsDriverFiles(
         val disablePresentWait = graphicsDriverConfig.get("disablePresentWait")
         envVars.put("WRAPPER_DISABLE_PRESENT_WAIT", disablePresentWait)
 
-        val isWrapperGamenative = graphicsDriver.equals("wrapper-gamenative", ignoreCase = true)
+        val isWrapperGamenative = isGameNativeWrapper(graphicsDriver)
         val isAdreno = vendorId == 0x5143
         val isXclipse = vendorId == 0x144D
         // GameNative's wrapper converts BCn textures itself, so PowerVR doesn't need the external compute layer on top.

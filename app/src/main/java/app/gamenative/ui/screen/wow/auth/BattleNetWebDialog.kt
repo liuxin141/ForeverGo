@@ -12,6 +12,10 @@ import androidx.compose.ui.Alignment
 import android.webkit.SslErrorHandler
 import android.annotation.SuppressLint
 import android.webkit.WebResourceError
+import android.webkit.RenderProcessGoneDetail
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import android.webkit.WebResourceRequest
@@ -46,7 +50,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 
 import app.gamenative.R
 import app.gamenative.BuildConfig
+import app.gamenative.wow.ui.NoteRow
 import app.gamenative.wow.ui.theme.Fw
+import app.gamenative.wow.debug.DebugTimeline
+import app.gamenative.utils.BrightnessManager
 import app.gamenative.wow.ui.components.FwButton
 import app.gamenative.wow.ui.components.FwButtonKind
 import app.gamenative.wow.ui.components.FwIcons
@@ -77,6 +84,9 @@ internal fun BattleNetWebDialog(
 
     var origin by remember(url) { mutableStateOf(BrowserAuthUrl.displayOrigin(url) ?: "Battle.net") }
     val china = remember(url) { BrowserAuthUrl.isChinaLogin(url) }
+    var page by remember(url) { mutableStateOf(url) }
+    var sentBack by remember(url) { mutableStateOf(false) }
+    val details = remember(url) { SignInLog(write = BattleNetBrowserLogin::detail) }
     val webView = remember(url) {
         var restarted = false
         // shouldInterceptRequest runs off the main thread; the other two stay on the thread that owns this WebView.
@@ -106,6 +116,14 @@ internal fun BattleNetWebDialog(
             cookies.setAcceptCookie(true)
             cookies.setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
+                private fun restart(view: WebView, reason: String) {
+                    restarted = true
+                    sentBack = true
+                    BattleNetBrowserLogin.note("sign-in page redirect loop after the authenticator ($reason); restarting the sign-in page once")
+                    view.stopLoading()
+                    view.loadUrl(url)
+                }
+
                 private fun fail(view: WebView, message: String) {
                     view.stopLoading()
                     if (completed.compareAndSet(false, true)) errorCallback(message)
@@ -119,8 +137,9 @@ internal fun BattleNetWebDialog(
                     return true
                 }
 
-                private fun navigate(view: WebView, address: String): Boolean {
+                private fun navigate(view: WebView, address: String, redirect: Boolean = false): Boolean {
                     if (completed.get()) return true
+                    if (DebugTimeline.on) details.went(address, redirect)
                     if (takeTicket(view, address)) return true
                     // WebView reports about:blank as a page start while it sets up; that isn't a navigation away.
                     if (address == "about:blank") return true
@@ -129,19 +148,19 @@ internal fun BattleNetWebDialog(
                         fail(view, context.getString(R.string.fw_browser_login_bad_redirect))
                         return true
                     }
+                    page = address
                     origin = BrowserAuthUrl.displayOrigin(address) ?: "Battle.net"
-                    BattleNetBrowserLogin.note("sign-in page step ${trace(address)}")
+                    BattleNetBrowserLogin.note("sign-in page step ${BrowserAuthUrl.logPath(address)}")
                     // Consecutive /login/password steps after the authenticator are the loop. Restart before Chromium's own limit.
                     if (authenticatorSent.get() && BrowserAuthUrl.isLoginStep(address, "password")) {
                         passwordSteps++
+                        sentBack = true
                     } else {
                         passwordSteps = 0
                     }
+                    if (BrowserAuthUrl.isCodeStep(address)) sentBack = false
                     if (passwordSteps == 4 && !restarted) {
-                        restarted = true
-                        BattleNetBrowserLogin.note("sign-in page redirect loop after the authenticator; restarting the sign-in page once")
-                        view.stopLoading()
-                        view.loadUrl(url)
+                        restart(view, "sent to the password step 4 times in a row")
                         return true
                     }
                     return false
@@ -149,16 +168,30 @@ internal fun BattleNetWebDialog(
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return !request.url.scheme.equals("https", ignoreCase = true)
-                    return navigate(view, request.url.toString())
+                    return navigate(view, request.url.toString(), request.isRedirect)
                 }
 
                 override fun onPageStarted(view: WebView, address: String, favicon: Bitmap?) {
                     // Covers navigations for which WebView does not invoke shouldOverrideUrlLoading (e.g. POST).
-                    navigate(view, address)
+                    if (!navigate(view, address) && DebugTimeline.on) details.shown(address, cookieHeader(address))
+                }
+
+                override fun onPageFinished(view: WebView, address: String) {
+                    if (DebugTimeline.on && !completed.get()) readState(view) { details.loaded(address, it) }
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    BattleNetBrowserLogin.detail("the page's process ${if (detail.didCrash()) "crashed" else "was ended by Android"}, so the app closes")
+                    return super.onRenderProcessGone(view, detail)
                 }
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                    if (request.isForMainFrame) BattleNetBrowserLogin.note("sign-in request ${request.method} ${trace(request.url.toString())} cookies ${cookieNames(request.url.toString())}")
+                    if (request.isForMainFrame) {
+                        val address = request.url.toString()
+                        val names = SignInLog.cookieNames(cookieHeader(address)).joinToString(",").ifEmpty { "none" }
+                        BattleNetBrowserLogin.note("sign-in request ${request.method} ${BrowserAuthUrl.logPath(address)} cookies $names")
+                    }
+                    if (DebugTimeline.on) logRequest(view, request)
                     if (request.isForMainFrame && request.method == "POST" &&
                         BrowserAuthUrl.isLoginStep(request.url.toString(), "authenticator")
                     ) {
@@ -169,6 +202,15 @@ internal fun BattleNetWebDialog(
                         return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                     }
                     return null
+                }
+
+                private fun logRequest(view: WebView, request: WebResourceRequest) {
+                    val address = request.url.toString()
+                    if (!request.isForMainFrame) return details.called(request.method, address)
+                    if (request.method != "POST" || !BrowserAuthUrl.isCodeStep(address)) return
+                    details.submitted()
+                    // The old page stays until the answer arrives, so its form can still be read.
+                    view.post { readState(view, details::submittedFrom) }
                 }
 
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -185,18 +227,16 @@ internal fun BattleNetWebDialog(
                     // Battle.net loops /login/password after an Authenticator app approval; a second load of the sign-in
                     // page lets the player try again (an SMS code goes through).
                     if (error.errorCode == WebViewClient.ERROR_REDIRECT_LOOP && authenticatorSent.get() && !restarted) {
-                        restarted = true
-                        BattleNetBrowserLogin.note("sign-in page redirect loop after the authenticator; restarting the sign-in page once")
-                        view.stopLoading()
-                        view.loadUrl(url)
+                        restart(view, "too many redirects")
                         return
                     }
-                    BattleNetBrowserLogin.note("sign-in page failed at ${trace(request.url.toString())}")
+                    BattleNetBrowserLogin.note("sign-in page failed at ${BrowserAuthUrl.logPath(request.url.toString())}")
                     // The error code and name only, never the URL: they are what a bug report needs.
                     fail(view, context.getString(R.string.fw_browser_login_load_failed) + " (${error.description}, code ${error.errorCode})")
                 }
 
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                    if (DebugTimeline.on) details.failed(request.url.toString(), errorResponse.statusCode)
                     if (!request.isForMainFrame || completed.get()) return
                     if (takeTicket(view, request.url.toString())) return
                     fail(view, context.getString(R.string.fw_browser_login_page_failed) + " (HTTP ${errorResponse.statusCode})")
@@ -208,7 +248,8 @@ internal fun BattleNetWebDialog(
     }
     DisposableEffect(webView) {
         onDispose {
-            completed.set(true)
+            val rebuilt = BrightnessManager.findActivity(context)?.isChangingConfigurations == true
+            if (!completed.getAndSet(true)) BattleNetBrowserLogin.detail("the page was taken down before the end" + if (rebuilt) ": the screen is being rebuilt, so the sign-in starts over" else "")
             webView.stopLoading()
             webView.webViewClient = WebViewClient()
             webView.removeAllViews()
@@ -252,18 +293,20 @@ internal fun BattleNetWebDialog(
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Fw.Rule))
                 }
+                SignInNote(page, sentBack)
+
                 AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxSize())
             }
         }
     }
 }
 
-// Host, path and query parameter names only: enough to follow a redirect chain without logging tickets or codes.
-private fun trace(address: String): String {
-    val uri = android.net.Uri.parse(address)
-    val names = runCatching { uri.queryParameterNames.joinToString(",") }.getOrDefault("").take(120)
-    return "${uri.host}${uri.path.orEmpty().take(80)} [$names]"
+@Composable
+internal fun SignInNote(page: String, sentBack: Boolean) {
+    if (sentBack) return NoteRow(stringResource(R.string.fw_browser_login_sent_back), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (BrowserAuthUrl.isEmailOrPasswordStep(page)) NoteRow(stringResource(R.string.fw_browser_login_code_app), warn = false)
 }
 
-private fun cookieNames(address: String): String = android.webkit.CookieManager.getInstance().getCookie(address)
-    ?.split(';')?.map { it.substringBefore('=').trim() }?.filter { it.isNotEmpty() }?.joinToString(",")?.take(300) ?: "none"
+private fun cookieHeader(address: String): String? = android.webkit.CookieManager.getInstance().getCookie(address)
+
+private fun readState(view: WebView, use: (SignInPageState) -> Unit) = view.evaluateJavascript(SignInPageState.SCRIPT) { SignInPageState.parse(it)?.let(use) }

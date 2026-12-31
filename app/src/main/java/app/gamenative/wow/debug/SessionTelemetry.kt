@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
 import android.os.SystemClock
+import app.gamenative.wow.HeatReader
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
@@ -132,9 +133,7 @@ object SessionTelemetry {
         }
 
         val fps = runCatching { fpsFn?.invoke() }.getOrNull()?.takeIf { it.isFinite() && it >= 0f }
-        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { ctx.getSystemService(PowerManager::class.java)?.currentThermalStatus }.getOrNull()
-        } else null
+        val heat = HeatReader.phone.read(ctx.getSystemService(PowerManager::class.java))
         val battery = runCatching { ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
         val battTempC = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
             ?.takeIf { it > 0 }?.let { it / 10f }
@@ -163,7 +162,8 @@ object SessionTelemetry {
             elapsedSec = elapsedSec,
             foreground = foreground,
             fps = fps,
-            thermalStatus = thermalStatus,
+            thermalStatus = heat?.status,
+            thermalFromKernel = heat?.kernel == true,
             battTempC = battTempC,
             battPct = battPct,
             availMb = availMb,
@@ -215,12 +215,13 @@ object SessionTelemetry {
         lowMemory: Boolean,
         pssMb: Long?,
         tag: String? = null,
+        thermalFromKernel: Boolean = false,
     ): String = buildList {
         add(clock)
         add("+${elapsedSec}s")
         foreground?.let { add(if (it) "fg" else "bg") }
         fps?.let { add("fps=%.1f".format(Locale.US, it)) }
-        thermalStatus?.let { add("thermal=${thermalName(it)}($it)") }
+        thermalStatus?.let { add("thermal=${thermalName(it)}($it${if (thermalFromKernel) ",kernel" else ""})") }
         if (battTempC != null || battPct != null) {
             val parts = listOfNotNull(
                 battTempC?.let { "%.1fC".format(Locale.US, it) },

@@ -6,6 +6,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import app.gamenative.BuildConfig
+import app.gamenative.wow.FishingMode
+import app.gamenative.wow.VirtualPadMode
+import app.gamenative.wow.GameScreen
 import app.gamenative.wow.GraphicsRecovery
 import app.gamenative.wow.SustainedPlay
 import app.gamenative.wow.debug.DevLog
@@ -20,7 +23,7 @@ data class SessionStep(val changed: Boolean = false, val send: Control? = null)
 fun sessionMode(uiMode: UiMode, handoff: Boolean, pads: Int) = when (uiMode) {
     UiMode.AUTO -> if (handoff && pads > 0) SessionMode.PAD else SessionMode.TOUCH
     UiMode.TOUCH -> SessionMode.TOUCH
-    UiMode.PAD -> SessionMode.PAD
+    UiMode.PAD, UiMode.VIRTUAL_PAD -> SessionMode.PAD
     UiMode.DESKTOP -> SessionMode.DESKTOP
 }
 
@@ -43,6 +46,11 @@ class SessionReducer(private val attachedAt: Long) {
     private var mismatchAt = -1L
     private var defer = false
     private var lastReload = -1L
+    // The beacon says touch or not, so a key for Controller or Desktop that fell into a loading screen goes unnoticed. After a change the
+    // interface style of the next load tells, once: the player may have switched the styles off.
+    private var unproven = false
+    private var gone = false
+    private var checkStyle = false
 
     private fun wanted() = sessionMode(uiMode, handoff, pads)
 
@@ -58,6 +66,8 @@ class SessionReducer(private val attachedAt: Long) {
         lastSend = now
         mismatchAt = -1L
         defer = false
+        unproven = now > attachedAt
+        checkStyle = false
 
         return SessionStep(changed = true, send = control())
     }
@@ -96,6 +106,7 @@ class SessionReducer(private val attachedAt: Long) {
     fun tick(now: Long, beacon: BeaconState?): SessionStep {
         if (pendingSince >= 0 && now - pendingSince >= TouchSpec.PAD_DEBOUNCE_MS) return commit(now)
         if (beacon == null) {
+            gone = true
             if (blindSent || now - attachedAt < BLIND_RESEND_MS) return SessionStep()
             blindSent = true
             lastSend = now
@@ -103,9 +114,18 @@ class SessionReducer(private val attachedAt: Long) {
             return SessionStep(send = control())
         }
         val touch = mode == SessionMode.TOUCH
+        if (gone && unproven) {
+            checkStyle = !touch
+            unproven = false
+        }
+        gone = false
         if (beacon.session == touch) {
             mismatchAt = -1L
             defer = false
+            if (checkStyle && !beacon.typing) {
+                checkStyle = false
+                if (beacon.padUi != (mode == SessionMode.PAD)) return SessionStep(send = control()).also { lastSend = now }
+            }
             // The addon asks (beacon reload bit) when its loaded mode addon is not this mode's: touch code taints Blizzard's gamepad
             // UI, so only a reload into ForeverGo_Controller gives clean face buttons. Also after its voice button Edit Mode saves.
             // The gap stops a bit that stays set from reloading in a loop. Typing, an open Edit Mode or the hub hold it: a reload
@@ -147,6 +167,8 @@ class TouchPadClaim {
         private set
 
     fun onStick(x: Float, y: Float) { if (x != 0f || y != 0f) claimed = true }
+
+    fun claim() { claimed = true }
 
     fun slotConnected(physical: Boolean, overlayPad: Boolean) = physical || overlayPad || claimed
 }
@@ -234,6 +256,15 @@ object TouchSession {
     private var reducer: SessionReducer? = null
     private var pads = 0
     private var replug = PadReplug()
+    private var screenTries = 0
+    private var screenToldAt = 0L
+    private const val SCREEN_TRIES = 5
+    /** With the Virtual pad the addon leaves the size to the key, so it must still come after a long loading screen. */
+    private const val SCREEN_TRIES_PAD = 10
+    /** How often the key is pressed for rows the game lost, after each change of the screen. */
+    private const val ROW_TRIES = 3
+    private var rowTries = ROW_TRIES
+    private const val SCREEN_RESEND_MS = 3000L
     private var play = SustainedPlay()
 
     private val ticker = object : Runnable {
@@ -245,7 +276,9 @@ object TouchSession {
             apply(current.onHandoffSetting(TouchSettings.bool(ctx, TouchOption.PAD_HANDOFF), now))
             val fresh = freshBeacon(beacon, beaconAt, BeaconReader.sampleAt, now)
             apply(current.tick(now, fresh))
-            if (mode == SessionMode.TOUCH && replug.due(fresh?.noPad == true, now)) sink?.replugPad("auto")
+            if (mode == SessionMode.TOUCH) fresh?.let(FishingMode::inWorld)
+            if (now - screenToldAt >= SCREEN_RESEND_MS) checkScreen(now, fresh != null)
+            if ((mode == SessionMode.TOUCH || VirtualPadMode.on) && replug.due(fresh?.noPad == true, now)) sink?.replugPad("auto")
             if (play.tick(now, inGame = fresh != null)) GraphicsRecovery.onWorking()
             handler.postDelayed(this, TICK_MS)
         }
@@ -253,6 +286,8 @@ object TouchSession {
 
     fun attach(context: Context, sink: TouchSink) {
         detach()
+        screenTries = 0
+        rowTries = ROW_TRIES
         this.sink = sink
         this.context = context
         val now = SystemClock.uptimeMillis()
@@ -303,6 +338,12 @@ object TouchSession {
     /** Escape opens the game's own "skip cinematic?" dialog; the addon clears the movie flag while it is up. */
     fun skipMovie() = sink?.tap(Chord(emptyList(), XKeycode.KEY_ESC))
 
+    /** A captured mouse let go of a button: outside Desktop its click does what a finger's does beside the click itself. */
+    fun onMouseClick() {
+        if (mode == SessionMode.DESKTOP) return
+        if (ui?.movie == true) skipMovie() else sink?.afterClick()
+    }
+
     /** Count of connected game controllers; remembered before attach so a launch with a pad hands off at once. */
     fun onPads(count: Int) {
         pads = count
@@ -319,9 +360,49 @@ object TouchSession {
     /** The addon follows Debug Log while the game runs; Settings.lua carries it from the next UI load. */
     fun debug(on: Boolean) = handler.post {
         sink?.control(if (on) Control.DEBUG_ON else Control.DEBUG_OFF)
-        // The black mask over the addon's strips is taller and wider while debugging; only a layout pass resizes it.
-        WowTouchLayer.root?.requestLayout()
     }
+
+    /**
+     * The game's window has a new size: the addon asks the game to take it, then wants a reload for the new Settings.lua. The
+     * beacon can't be read until the game did, so it is told again until the beacon is back. With the fishing mode the same key also
+     * swaps the buttons, in combat too, so it is told again until the beacon shows the right ones.
+     */
+    fun screenChanged() {
+        screenTries = if (VirtualPadMode.ready) SCREEN_TRIES_PAD else SCREEN_TRIES
+        rowTries = ROW_TRIES
+        tellScreen(SystemClock.uptimeMillis())
+    }
+
+    private fun checkScreen(now: Long, seen: Boolean) {
+        val settled = seen && knowsFishing()
+        if (screenTries > 0 && !settled) return tellScreen(now)
+
+        // Over the pad the line can be read at a wrong size too: one more press, which the addon ignores when the size is right.
+        val last = screenTries > 0 && VirtualPadMode.on
+        screenTries = 0
+        if (last) return press(now)
+
+        if (!settled || !VirtualPadMode.ready || rowTries == 0 || BeaconReader.missingRows == 0) return
+        rowTries--
+        Log.i(TAG, "the game lost ${BeaconReader.missingRows} rows, asked again")
+        // Only the size: a fishing key in a fight would also shrink buttons that already lie upright.
+        press(now, Control.SCREEN)
+    }
+
+    private fun tellScreen(now: Long) {
+        screenTries--
+        press(now)
+    }
+
+    private fun press(now: Long, key: Control = turnKey()) {
+        screenToldAt = now
+        sink?.control(key)
+    }
+
+    /** The fishing keys are the touch addon's; with the Virtual pad the game runs the controller's. */
+    private fun turnKey() = if (!FishingMode.ready || VirtualPadMode.on) Control.SCREEN else if (GameScreen.upright) Control.FISH_ON else Control.FISH_OFF
+
+    private fun knowsFishing() = !FishingMode.ready || ui?.fishing == GameScreen.upright
 
     /** Mark problem: the addon writes its full state into the log. */
     fun markProblem() = handler.post { sink?.control(Control.DEBUG_MARK) }
@@ -339,12 +420,20 @@ object TouchSession {
     /** Lets go of every held key, button and latch before the app closes the game. */
     fun releaseAll() = sink?.releaseAll()
 
+    /** The upright screen's chat, open or closed. A focused typing line takes every key of the game's, so Esc leaves it first. */
+    fun toggleChat() {
+        if (beacon?.typing == true) sink?.tap(Chord(emptyList(), XKeycode.KEY_ESC))
+        sink?.control(Control.CHAT)
+    }
+
     /** Back in the touch session is Esc: returns true when sent (caller stops). False opens the Quick Menu: outside touch mode, or when Back is its way in. */
     fun onBack(): Boolean {
         val target = sink
         if (target == null || mode != SessionMode.TOUCH) return false
         if (context?.let { Openers.load(it).menu } == Opener.NONE) return false
-        target.tap(Chord(emptyList(), XKeycode.KEY_ESC))
+        // Android itself took the Back that closed the keyboard, so this one is for the upright chat.
+        val chat = ui?.fishing == true && ui?.chat == true && beacon?.window == false
+        if (chat) toggleChat() else target.tap(Chord(emptyList(), XKeycode.KEY_ESC))
         target.hideKeyboard()
 
         return true
@@ -358,6 +447,8 @@ object TouchSession {
             if (mode != reduced.mode) Log.i(TAG, "mode ${mode} -> ${reduced.mode}")
             if (BuildConfig.DEV && mode != reduced.mode) DevLog.session("mode $mode -> ${reduced.mode}")
             mode = reduced.mode
+            // The layout is the touch addon's.
+            if (mode != SessionMode.TOUCH) FishingMode.set(false)
             target.releaseAll()
         }
         step.send?.let(target::control)

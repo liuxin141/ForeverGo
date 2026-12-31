@@ -309,18 +309,19 @@ internal fun DriverPage(launcher: LauncherController, onBack: () -> Unit) {
             Column {
                 FwChoiceRow(
                     title = stringResource(R.string.fw_selector_wrapper),
-                    options = GraphicsWrapper.entries.map { choice ->
+                    options = GraphicsWrapper.choices().map { choice ->
                         stringResource(
                             when (choice) {
                                 GraphicsWrapper.AUTO -> R.string.fw_wrapper_automatic
                                 GraphicsWrapper.STANDARD -> R.string.fw_wrapper_standard
                                 GraphicsWrapper.GAMENATIVE -> R.string.fw_wrapper_gamenative
+                                GraphicsWrapper.GAMENATIVE_NEXT -> R.string.fw_wrapper_gamenative_next
                             },
                         )
                     },
-                    selected = GraphicsWrapper.entries.indexOf(wrapper),
+                    selected = GraphicsWrapper.choices().indexOf(wrapper),
                     onSelect = { index ->
-                        wrapper = GraphicsWrapper.entries[index]
+                        wrapper = GraphicsWrapper.choices()[index]
                         WrapperSettings.choose(context, wrapper)
                         NextPlay.pending = true
                     },

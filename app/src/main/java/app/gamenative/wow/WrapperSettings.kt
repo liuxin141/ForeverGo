@@ -1,6 +1,7 @@
 package app.gamenative.wow
 
 import android.content.Context
+import app.gamenative.BuildConfig
 import app.gamenative.ui.screen.wow.GpuProfile
 import app.gamenative.utils.LsfgVkManager
 
@@ -12,8 +13,8 @@ internal object WrapperSettings {
 
     fun chosen(context: Context): GraphicsWrapper = decode(prefs(context).getString(WRAPPER, null))
 
-    private fun decode(value: String?): GraphicsWrapper =
-        GraphicsWrapper.entries.firstOrNull { it.name == value } ?: GraphicsWrapper.AUTO
+    internal fun decode(value: String?, dev: Boolean = BuildConfig.DEV): GraphicsWrapper =
+        GraphicsWrapper.choices(dev).firstOrNull { it.name == value } ?: GraphicsWrapper.AUTO
 
     fun choose(context: Context, wrapper: GraphicsWrapper) {
         prefs(context).edit().apply {

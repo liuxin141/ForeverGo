@@ -24,8 +24,8 @@ C_GamePad = {
 }
 C_Timer = { After = function(delay, fn) timers[#timers + 1] = { delay, fn } end }
 
-local presses, errors = 0, 0
-local ns = { app = {}, Session = function() return session end, BeaconPress = function() presses = presses + 1 end, BeaconError = function() errors = errors + 1 end }
+local presses, errors, strong = 0, 0, 0
+local ns = { app = {}, Session = function() return session end, BeaconPress = function() presses = presses + 1 end, BeaconError = function() errors = errors + 1 end, BeaconStrong = function() strong = strong + 1 end }
 assert(loadfile("app/src/main/assets/wow/addons/ForeverGo/Haptics.lua"))("ForeverGo", ns)
 
 eq(frame.unitEvents.UNIT_SPELLCAST_SUCCEEDED, nil, "no buzz on success")
@@ -53,10 +53,15 @@ fire("UI_ERROR_MESSAGE")
 eq(errors, 2, "later error")
 eq(#calls, 0, "never rumbles")
 
+ns.HapticStrong()
+eq(strong, 1, "the strong one")
+
 session = false
 now = 1010
 ns.HapticTap()
 fire("UNIT_SPELLCAST_FAILED")
+ns.HapticStrong()
+eq(strong, 1, "no session: no strong one")
 eq(presses, 2, "no session: no tap")
 eq(errors, 2, "no session: no error")
 

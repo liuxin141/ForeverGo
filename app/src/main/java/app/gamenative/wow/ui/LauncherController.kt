@@ -24,6 +24,8 @@ import app.gamenative.ui.screen.wow.isPermissionDenied
 import app.gamenative.ui.screen.wow.prepareLaunch
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.AppUpdater
+import app.gamenative.utils.GameBooster
+import app.gamenative.utils.SelfInstaller
 import app.gamenative.utils.StorageUtils
 import app.gamenative.wow.FrameGeneration
 import app.gamenative.wow.GameCloser
@@ -186,6 +188,7 @@ class LauncherController(
 
     private var launchJob: Job? = null
     private var resumeJob: Job? = null
+    private var installJob: Job? = null
     private var loginWipe: Job? = null
     // A canceled preparation may still be finishing a blocking file operation.
     private val launchPreparationLock = Mutex()
@@ -431,6 +434,8 @@ class LauncherController(
         // Play during the update checks: the game screen cancels start() before it clears this, and leaving the game would start it again.
         WoWLauncherState.shouldAutoLaunch = false
         isLaunching = true
+        installJob?.cancel()
+        if (GameBooster.isOn(context)) SelfInstaller.cancel(context)
         errorMessage = null
         statusText = context.getString(R.string.fw_preparing_components)
         onPreparation(statusText, -1f)
@@ -644,10 +649,29 @@ class LauncherController(
 
     private fun installOrRequestPermission(apk: File) {
         if (AppUpdater.canInstall(context)) {
-            AppUpdater.install(context, apk)
+            install(apk)
         } else {
             pendingInstallPermission = true
             needsInstallPermission = true
+        }
+    }
+
+    private fun install(apk: File) {
+        // The button stays, and an install would end the game that is starting.
+        if (isLaunching || installJob?.isActive == true) return
+        installJob = scope.launch {
+            // A session copies the APK first, which takes seconds; the full progress bar covers them.
+            isDownloadingAppUpdate = GameBooster.isOn(context)
+            try {
+                AppUpdater.install(context, apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Error installing app update")
+                appUpdateError = e.message ?: context.getString(R.string.fw_unknown_error)
+            } finally {
+                isDownloadingAppUpdate = false
+            }
         }
     }
 
@@ -687,7 +711,7 @@ class LauncherController(
             if (appUpdate == null && checkUpdates) checkAppUpdate()
             if (apkReady && pendingInstallPermission && AppUpdater.canInstall(context)) {
                 pendingInstallPermission = false
-                pendingApk?.let { AppUpdater.install(context, it) }
+                pendingApk?.let(::install)
             }
         }
     }

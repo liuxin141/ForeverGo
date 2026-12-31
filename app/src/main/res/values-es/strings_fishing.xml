@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">Modo pesca</string>
+    <string name="fw_fishing_mode_tip">Añade un botón al Menú rápido y al menú del engranaje: juega en vertical, con Pesca en el botón principal</string>
+    <string name="fw_fishing_mode_refused">El juego no se pudo poner en vertical</string>
+    <string name="fw_fishing_warning">Esto puede incumplir los términos de Blizzard. No estamos seguros. Lo usas bajo tu propia responsabilidad.</string>
+    <string name="fw_fishing_ask">¿Activar el modo pesca?</string>
+    <string name="fw_fishing_understand">Entiendo el riesgo y asumo la responsabilidad</string>
+    <string name="fw_fishing_turn_on">Activar</string>
+    <string name="fw_fishing_start">Iniciar el juego en modo pesca</string>
+    <string name="fw_fishing_bite">Vibrar al picar</string>
+</resources>

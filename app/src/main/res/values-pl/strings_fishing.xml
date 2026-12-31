@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">Łowienie</string>
+    <string name="fw_fishing_mode_tip">Dodaje przycisk do Menu szybkiego i menu zębatki: graj w pionie, z Wędkarstwem na głównym przycisku</string>
+    <string name="fw_fishing_mode_refused">Nie udało się obrócić gry do pionu</string>
+    <string name="fw_fishing_warning">To może naruszać warunki Blizzarda. Nie mamy pewności. Używasz tego na własne ryzyko.</string>
+    <string name="fw_fishing_ask">Włączyć tryb wędkowania?</string>
+    <string name="fw_fishing_understand">Rozumiem ryzyko i biorę odpowiedzialność</string>
+    <string name="fw_fishing_turn_on">Włącz</string>
+    <string name="fw_fishing_start">Uruchamiaj grę w trybie wędkowania</string>
+    <string name="fw_fishing_bite">Wibruj przy braniu</string>
+</resources>

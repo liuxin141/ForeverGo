@@ -190,8 +190,9 @@ If it fails, save the evidence first (see [Debugging](#debugging)), then change 
 | GPU | What Automatic does | First comparison |
 | --- | --- | --- |
 | Adreno 740, 750 and Adrenos without their own profile | Standard wrapper, bundled Turnip 26.3.2 for WoW | **Phone's own driver**. Then Turnip v27.0.0-R1 or R4, downloaded on the Driver page. |
-| Adreno 830, 840 and other 8xx | Standard wrapper, bundled Turnip V32 (KGSL) | **Turnip V41** or **V38**, downloaded on the Driver page. On phones with 4 KB memory pages also Turnip V32 (original). One Adreno 840 phone only started on V41. |
-| Adreno 722, Adreno 850 to 899 | The phone's own driver, because the bundled Turnip builds don't know these GPUs | The GameNative wrapper. On the 850 to 899, Rutabaga-26.10.10, downloaded on the Driver page. |
+| Adreno 830, 840 and other 8xx below 850, except the 845 | Standard wrapper, bundled Turnip V32 (KGSL) | **Turnip V41** or **V38**, downloaded on the Driver page. On phones with 4 KB memory pages also Turnip V32 (original). One Adreno 840 phone only started on V41. |
+| Adreno 722, Adreno 850 to 899 | The phone's own driver, because the bundled Turnip builds don't know these GPUs | The GameNative wrapper. On the 850 to 899, Rutabaga-26.10.10, downloaded on the Driver page. If characters are black with MSAA there, Mesa Turnip v27.0.0-20261229-A8xx, also a download. Not tested yet. |
+| Adreno 845 | The phone's own driver, because the bundled Turnip V32 builds don't know this GPU | Turnip-Banners-A8xx-20261223-r3-a845, downloaded on the Driver page. Not tested on an 845 yet. Then Turnip V41. |
 | Mali, Immortalis | GameNative wrapper, the phone's own driver | The Standard wrapper. PanVK only if the player accepts the warning, see below. |
 | PowerVR (Pixel 10, 11) | GameNative wrapper, the phone's own driver, patched DXVK 2.6.2 | The Standard wrapper. Leave DXVK on Automatic. |
 | Xclipse | GameNative wrapper, the phone's own driver | The Standard wrapper. |
@@ -284,7 +285,7 @@ Report what the evidence supports: the exact build when the plan and DXVK agree,
 ### Adreno and Turnip
 
 - Turnip is the open-source Mesa driver for Adreno. The app bundles Turnip 26.3.2 for WoW for the 740/750 family, Turnip V32 (KGSL) for the 8xx family, and Turnip V32 (patched), which is V32 (KGSL) with stability fixes.
-- The **Driver** page offers downloads for the detected GPU: Gen8 V38 and V41 for the 8xx family (plus Turnip V32 (original) on 4 KB pages), v27.0.0-R1 and R4 for the 740/750 family, Rutabaga-26.10.10 for the 850 to 899. The app checks each download against a pinned SHA-256. They are third-party builds.
+- The **Driver** page offers downloads for the detected GPU: Gen8 V38 and V41 for the 8xx family (plus Turnip V32 (original) on 4 KB pages), v27.0.0-R1 and R4 for the 740/750 family, Turnip-Banners-A8xx-20261223-r3, Rutabaga-26.10.10 and Mesa Turnip v27.0.0-20261229-A8xx (not tested yet) for the 850 to 899, Turnip-Banners-A8xx-20261223-r3-a845 (not tested yet) and Gen8 V41 for the 845. The app checks each download against a pinned SHA-256. They are third-party builds.
 - What we measured on one Adreno 840 phone: Turnip V41, V32 (KGSL) and V32 (patched) needed about the same GPU work per frame, and the phone's own driver needed more. A driver swap alone gave no large gain there. Drivers still decide whether the game starts at all: one player's Adreno 840 phone only started on V41, and one Adreno 740 phone stopped crashing on v27.0.0-R1.
 - `IR3_SHADER_DEBUG=nopreamble` gave no gain on that phone (one pair of runs).
 - The 8xx profiles run Turnip in system memory mode. For drivers with Gen8 in the name the app runs without LRZ and doesn't show the LRZ option, because of render errors. Whether V41 is correct with LRZ on is untested.
@@ -466,16 +467,23 @@ After `set`, check with `get` that `fg_engine_running` and `fg_multiplier` are w
 
 ### Status box (Dev only)
 
-Show the player what is happening on their phone. Update it before every step and always end on green. The text goes through two shells, so it needs both pairs of quotes:
+Show the player what is happening on their phone. Update it before every step, at least every 5 minutes, and always end on green. The form is `colour|text|step/steps|seconds left`; step and time are optional. The text goes through two shells, so it needs both pairs of quotes:
 
 ```bash
-C --method status --arg "'red|Still run, hands off|3/8'"        # red: leave the phone alone
-C --method status --arg "'yellow|Please walk the route|4/8'"    # yellow: the player has to do something
+C --method status --arg "'red|Speed test, hands off|3/8|720'"   # red: leave the phone alone. 720 = the whole test takes 12 more minutes
+C --method status --arg "'yellow|Please walk the route||60'"    # yellow: the player has to do something
 C --method status --arg "'green|Done, phone is free'"           # green: finished
 C --method status --arg off
+C --method status                                               # only read it, with `left_s`
 ```
 
-After 15 minutes without an update the box says so, which keeps a stopped test from leaving the phone on red.
+The box shows one line, such as `Speed test, hands off · 3 of 8 · 12 min left`, and cuts a long text short. The app counts the time down by itself and drops it when it has run out. So:
+
+- Pass the seconds until the whole test is done, not only this step, and pass them again with every update: an update without them shows no time.
+- Never write a time or a step number into the text.
+- Say what happens on the phone in a few words the player understands: "Speed test, hands off", not "vote and spacing run". Say "your character", not "she".
+
+After 10 minutes without an update the box goes away, so a stopped test does not leave the phone on red.
 
 ### Build ForeverGo Dev
 
@@ -490,11 +498,13 @@ git switch -c device/my-change origin/beta4
   "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
     "platform-tools" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;27.3.13750724"
   test -e local.properties || printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
-  bash tools/fetch_components.sh                     # checks every download against tools/components.sha256
+  DEV=1 bash tools/fetch_components.sh               # checks every download against its SHA-256; DEV=1 adds the Dev-only ones
   command -v aarch64-w64-mingw32-clang
   sh tools/wow-session-bridge/test.sh
   sh tools/wow-session-bridge/build.sh aarch64-w64-mingw32-clang app/src/main/assets/wow-session-bridge.exe
   test -s app/src/main/assets/wow-session-bridge.exe
+  sh tools/wow-screen-size/build.sh aarch64-w64-mingw32-clang app/src/main/assets/wow-screen-size.exe
+  test -s app/src/main/assets/wow-screen-size.exe
   ./gradlew --no-daemon --no-watch-fs -Pdev :app:assembleModernDebug
 )
 ```

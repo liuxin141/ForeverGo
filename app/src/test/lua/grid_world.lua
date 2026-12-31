@@ -81,7 +81,8 @@ end
 
 local function region(kind, parent) return setmetatable({ kind = kind, parent = parent, scripts = {}, shown = true, alpha = 1, scale = 1, points = {} }, meta) end
 
-local function newFrame(kind, name, parent, template)
+local newFrame
+function newFrame(kind, name, parent, template)
 	local f = region(kind, parent)
 	f.name, f.template, f.attrs, f.refs, f.scripts, f.wraps, f.isFrame = name, template or "", {}, {}, {}, {}, true
 	f.mouse = kind == "Button" or kind == "CheckButton"
@@ -93,6 +94,10 @@ local function newFrame(kind, name, parent, template)
 	end
 	if f.template:find("ButtonFrameTemplate") or f.template:find("PortraitFrame") then
 		f.TitleContainer, f.CloseButton = { TitleText = region("title", f) }, newFrame("Button", nil, f)
+	end
+	if f.template == "SettingsFrameTemplate" then
+		f.Bg, f.NineSlice, f.ClosePanelButton = newFrame("Frame", nil, f), newFrame("Frame", nil, f), newFrame("Button", nil, f)
+		f.NineSlice.Text = region("title", f.NineSlice)
 	end
 	return f
 end
@@ -159,6 +164,7 @@ function M:GetHeight() local _, _, _, h = self:GetRect() return h or rawget(self
 function M:ClearAllPoints() self.points = {} end
 function M:SetAllPoints(to) self.points, self.all = {}, to or rawget(self, "parent") end
 function M:SetPoint(point, rel, relPoint, x, y)
+	if rel == nil and type(relPoint) == "string" then rel = UIParent end
 	if type(rel) == "number" or rel == nil then rel, relPoint, x, y = rawget(self, "parent"), point, rel, relPoint end
 	if type(relPoint) == "number" then relPoint, x, y = point, relPoint, x end
 	self.all = nil
@@ -310,17 +316,24 @@ end
 function M:SetFrameRef(label, frame) self.refs[label] = frame end
 function M:GetFrameRef(label) return self.refs[label] end
 function M:GetChildList(list) for _, f in ipairs(frames) do if rawget(f, "parent") == self then list[#list + 1] = f end end return list end
+-- Override bindings, by key. In a fight only a snippet may change them.
+function M:SetBinding(_, key, action) assert(restricted) world.bindings[key] = action end
+function M:SetBindingSpell(_, key, spell) assert(restricted) world.bindings[key] = "SPELL " .. spell end
+function M:ClearBinding(key) assert(restricted) world.bindings[key] = nil end
 function M:Execute(body) snippet(self, body, "self", self) end
 function M:RunAttribute(name) snippet(self, self.attrs[name], "self, button", self, "LeftButton") end
-function M:WrapScript(frame, script, pre) frame.wraps[script] = { owner = self, body = pre } end
+function M:WrapScript(frame, script, pre, post) frame.wraps[script] = { owner = self, body = pre, post = post, under = frame.wraps[script] } end
 
 local function condition(text)
 	if text == "" then return true end
 	for one in text:gmatch("[^,]+") do
 		local value = one:match("^@") and true or nil
 		if one == "exists" then value = world.target elseif one == "noexists" then value = not world.target
-		elseif one == "harm" then value = world.target elseif one == "combat" then value = world.combat
+		elseif one == "harm" then value = world.target elseif one == "combat" then value = world.combat elseif one == "nocombat" then value = not world.combat
+		elseif one == "group" then value = not not world.group
 		elseif one == "pet" then value = world.pet elseif one == "vehicleui" then value = world.vehicle
+		elseif one == "channeling" then value = not not world.channeling
+		elseif one:match("^channeling:") then value = world.channeling == one:match(":(.+)$")
 		elseif one:match("^bonusbar:") then value = world.bonus == tonumber(one:match("%d+"))
 		elseif value == nil then value = false end
 		if not value then return false end
@@ -362,12 +375,19 @@ function RegisterStateDriver(f, state, rule)
 	drivers[f][state] = rule
 	drive(f, state, rule)
 end
+-- A snippet may do it in a fight too.
+local function restrictedDriver(f, state, rule)
+	assert(restricted and rawget(f, "protected"), "state driver from a snippet")
+	drivers[f] = drivers[f] or {}
+	drivers[f][state] = rule
+	drive(f, state, rule)
+end
 function UnregisterStateDriver(f, state)
 	assert(not world.combat, "state driver in combat")
 	if drivers[f] then drivers[f][state] = nil end
 end
 function SecureHandlerSetFrameRef(f, label, ref) f:SetFrameRef(label, ref) end
-function SecureHandlerWrapScript(f, script, owner, pre) owner:WrapScript(f, script, pre) end
+function SecureHandlerWrapScript(f, script, owner, pre, post) owner:WrapScript(f, script, pre, post) end
 
 -- Events and the finger -------------------------------------------------------------------------------------------------------
 
@@ -416,11 +436,28 @@ function world.at(x, y)
 	return best
 end
 
+-- A secure button's macro runs through world.macro, line by line. Our wraps go around the click, the last one outermost.
 function world.click(f, mouse)
 	local s = f.scripts
-	if s.PreClick then s.PreClick(f, mouse or "LeftButton") end
-	if f.attrs._onclick then snippet(f, f.attrs._onclick, "self, button, down", f, mouse or "LeftButton", false) end
-	if s.OnClick then s.OnClick(f, mouse or "LeftButton") end
+	mouse = mouse or "LeftButton"
+	if s.PreClick then s.PreClick(f, mouse) end
+	local after = {}
+	local wrap, go = f.wraps.OnClick, true
+	while wrap and go do
+		envs[wrap.owner] = envs[wrap.owner] or env(wrap.owner)
+		envs[wrap.owner].control = wrap.owner
+		local pass, message = snippet(wrap.owner, wrap.body, "self, button, down", f, mouse, false)
+		if message ~= nil and wrap.post then table.insert(after, 1, wrap) end
+		go = pass ~= false
+		wrap = wrap.under
+	end
+	if go and f.attrs._onclick then snippet(f, f.attrs._onclick, "self, button, down", f, mouse, false) end
+	if world.item and f.attrs.type == "item" and go then world.item(f.attrs.item, f.attrs["target-slot"]) end
+	if world.macro and f.attrs.type == "macro" and go then
+		for line in (f.attrs.macrotext or ""):gmatch("[^\n]+") do world.macro(line) end
+	end
+	if s.OnClick then s.OnClick(f, mouse) end
+	for _, w in ipairs(after) do snippet(w.owner, w.post, "self, message, button, down", f, true, mouse, false) end
 	if s.PostClick then s.PostClick(f, mouse or "LeftButton") end
 	world.check()
 end
@@ -514,6 +551,7 @@ function GetCursorPosition() return world.mouse[1], H - world.mouse[2] end
 function IsMouseButtonDown() return world.down end
 function GetMouseFoci() return {} end
 function GetTime() return world.now end
+function GetCVar() return "1" end
 function time() return 1000 end
 function GetCVarBool() return true end
 function GetCVar() return "1" end
@@ -544,11 +582,12 @@ function ReloadUI() end
 for _, name in ipairs({ "MouselookStart", "MouselookStop", "JumpOrAscendStart", "AscendStop", "SetOverrideBindingClick", "ClearOverrideBindings", "CloseAllWindows" }) do _G[name] = noop end
 CANCEL, SAVE, UNDO = "Cancel", "Save", "Undo"
 SlashCmdList = {}
-C_Timer = { After = function(_, fn) fn() end, NewTimer = function() return { Cancel = noop } end }
+-- At once, or in world.timers when a spec wants to stand in between (world.later).
+C_Timer = { After = function(_, fn) if world.timers then world.timers[#world.timers + 1] = fn else fn() end end, NewTimer = function() return { Cancel = noop } end }
 C_Texture = { GetAtlasInfo = function() return { file = 1, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0, bottomTexCoord = 1 } end }
 C_Spell = { GetSpellTexture = function(id) return "spell" .. tostring(id) end, GetSpellName = function(id) return "Spell " .. tostring(id) end, IsSpellUsable = function() return true, false end,
 	IsCurrentSpell = function() return false end, IsSpellInRange = noop, IsAutoRepeatSpell = function() return false end }
-C_Item = { GetItemIconByID = function(id) return "item" .. id end, GetItemCount = function() return 1 end, GetItemSpell = function(id) return id < 1000 and "use" or nil end, IsEquippableItem = function(id) return id >= 2000 end }
+C_Item = { GetItemIconByID = function(id) return "item" .. id end, GetItemCount = function(id) return world.counts and (world.counts[id] or 0) or 1 end, GetItemSpell = function(id) return id < 1000 and "use" or nil end, IsEquippableItem = function(id) return id >= 2000 end }
 
 API = {
 	tonumber = tonumber, abs = math.abs, newtable = function() return {} end, tremove = table.remove, pairs = pairs, ipairs = ipairs,
@@ -556,8 +595,38 @@ API = {
 	HasOverrideActionBar = function() return false end, GetOverrideBarIndex = function() return 14 end,
 	HasTempShapeshiftActionBar = function() return false end, GetTempShapeshiftBarIndex = function() return 13 end,
 	HasBonusActionBar = function() return world.bonus > 0 end, GetBonusBarIndex = function() return 6 + world.bonus end,
-	GetActionBarPage = function() return 1 end, IsModifiedClick = function() return world.modifier end, PlayerInCombat = function() return world.combat end,
+	RegisterStateDriver = restrictedDriver, GetActionBarPage = function() return 1 end, IsModifiedClick = function() return world.modifier end, PlayerInCombat = function() return world.combat end,
 }
+
+-- What the character wears and carries: item links in world.worn by slot, and in world.bags by bag and slot. world.items by id: class and
+-- subclass, Fishing on the tooltip.
+world.worn, world.bags, world.items, world.sizes = {}, { [0] = {} }, {}, { [0] = 16 }
+function world.idOf(link) return link and tonumber(link:match("item:(%d+)")) end
+function GetInventoryItemLink(_, slot) return world.worn[slot] end
+function GetInventoryItemID(_, slot) return world.idOf(world.worn[slot]) end
+function GetProfessionInfo() return "Fishing", 1, 1, 75 end
+C_Container = {
+	GetContainerNumSlots = function(bag) return world.bags[bag] and world.sizes[bag] or 0 end,
+	GetContainerItemInfo = function(bag, slot) local link = world.bags[bag][slot] return link and { hyperlink = link, itemID = world.idOf(link) } or nil end,
+	GetContainerNumFreeSlots = function(bag)
+		if not world.bags[bag] then return 0, nil end
+		local n = 0
+		for _ in pairs(world.bags[bag]) do n = n + 1 end
+		return world.sizes[bag] - n, 0
+	end,
+}
+C_Item.GetItemInfoInstant = function(id)
+	local item = world.items[id] or {}
+	return id, "", "", item.loc or "", 1, item.class or 2, item.sub or 7
+end
+-- world.enchant: the temporary one on the main hand. world.usable: item ids the character lacks the skill for are false in it.
+C_PaperDollInfo = { GetTemporaryEnchantmentInfo = function(slot) return slot == 16 and world.enchant or nil end }
+C_Item.IsUsableItem = function(id) return (world.usable or {})[id] ~= false, false end
+local function lines(link) return link and { lines = (world.items[world.idOf(link)] or {}).lines or {} } or nil end
+C_TooltipInfo = { GetBagItem = function(bag, slot) return lines(world.bags[bag][slot]) end, GetInventoryItem = function(_, slot) return lines(world.worn[slot]) end }
+-- The player's auras by spell id.
+C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return (world.auras or {})[id] end }
+ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
 
 -- What the app sends: places of the wheel's controls on this phone.
 local KEYS = {
@@ -567,7 +636,10 @@ local KEYS = {
 	{ rect = { 0.23, 0.8, 0.27, 0.87 }, key = "CHAT", point = "BOTTOMLEFT", x = 192, y = 45, scale = 1, size = 30 },
 	{ rect = { 0.23, 0.9, 0.26, 0.97 }, key = "MIC", point = "BOTTOMLEFT", x = 192, y = 10, scale = 1, size = 26 },
 }
-world.FILES = { "TouchCore", "Grid", "Slotless", "Wheel", "Context", "Buttons", "GridButtons", "GridCopy", "GoActions", "Actions", "Spellbook", "EditBar", "EditMode", "GridEdit", "GridChoose", "Hud" }
+world.FILES = { "TouchCore", "Grid", "Slotless", "Wheel", "Context", "Buttons", "Totems", "GridButtons", "GridCopy", "Fishing", "GoActions", "Actions", "Spellbook", "EditBar", "EditMode", "GridEdit", "GridChoose", "Hud" }
+
+world.FISHING = {}
+for line in io.lines("app/src/main/assets/wow/addons/ForeverGo_Fishing/ForeverGo_Fishing.toc") do world.FISHING[#world.FISHING + 1] = line:match("^(%w+)%.lua") end
 
 -- spec: char and db (saved variables), forms, screen = { w, h, density, cutout }, files, setup = function(ns) before login, broken (a file
 -- that fails stops only itself, as in the game).
@@ -577,33 +649,36 @@ function world.boot(spec)
 	for k in pairs(named) do named[k] = nil end
 	for k in pairs(drivers) do drivers[k] = nil end
 	envs, world.prints, world.blocked, world.tainted, world.combat, blizzard = {}, {}, {}, {}, false, {}
-	world.forms = spec.forms or 0
+	world.forms, world.bindings, world.channeling = spec.forms or 0, {}, false
 	local screen = spec.screen or { w = 3120, h = 1440, density = 3.75, cutout = 0 }
 	-- pixels: the game's picture, when it draws fewer than the screen has.
 	world.pixels = spec.pixels or { screen.w, screen.h }
-	H = 768
-	W = H * screen.w / screen.h
+	-- height: the interface's own, 768 units over the UI scale.
+	H = spec.height or 768
+	W = H * world.pixels[1] / world.pixels[2]
 	UIParent = newFrame("Frame", "UIParent")
 	GameTooltip, UIErrorsFrame, WorldFrame = newFrame("GameTooltip", "GameTooltip"), newFrame("Frame", "UIErrorsFrame"), newFrame("Frame", "WorldFrame")
 	ForeverGoUI, ForeverGoDB, ForeverGoCharDB = nil, spec.db, spec.char
 	GetServerTime = function() return 1000 end
 	ForeverGoAppSettings = { v = 4, stamp = 1, heartbeat = 1000, keysStamp = 3, session = { v = "touch", at = 1000 }, appValues = { touch = true, addonUi = true },
-		screen = screen, keys = spec.keys or KEYS, rects = { stick = { 0, 0.58, 0.38, 1 }, jump = { 0.86, 0.84, 0.9, 0.95 } } }
+		screen = screen, screens = spec.screens, keys = spec.keys or KEYS, fishing = spec.fishing, rects = spec.rects or { stick = { 0, 0.58, 0.38, 1 }, jump = { 0.86, 0.84, 0.9, 0.95 } } }
 	SlashCmdList, ns = {}, {}
 	if spec.frames then spec.frames() end
 	world.ns = ns
-	C_AddOns = { LoadAddOn = function(name)
-		assert(name == "ForeverGo_Touch")
-		for _, file in ipairs(spec.files or world.FILES) do
-			local chunk = loadfile(TOUCH .. file .. ".lua")
+	C_AddOns = { IsAddOnLoaded = function(name) return (world.addons or {})[name] == true end, LoadAddOn = function(name)
+		assert(name == "ForeverGo_Touch" or name == "ForeverGo_Fishing" and spec.fishing)
+		local touch = name == "ForeverGo_Touch"
+		for _, file in ipairs(touch and (spec.files or world.FILES) or world.FISHING) do
+			local chunk = loadfile((touch and TOUCH or TOUCH:gsub("Touch", "Fishing")) .. file .. ".lua")
 			if chunk then
-				local ok, err = xpcall(chunk, debug.traceback, "ForeverGo_Touch", {})
+				local ok, err = xpcall(chunk, debug.traceback, name, {})
 				if not ok and not spec.broken then io.stderr:write(err, "\n") os.exit(1) end
 			else error(file) end
 		end
 		return true
 	end }
 	assert(loadfile(CORE .. "Core.lua"))("ForeverGo", ns)
+	for _, file in ipairs(spec.core or {}) do assert(loadfile(CORE .. file .. ".lua"))("ForeverGo", ns) end
 	if spec.setup then spec.setup(ns) end
 	ns.Fire("ADDON_LOADED", "ForeverGo")
 	ns.Fire("PLAYER_LOGIN")
@@ -613,6 +688,31 @@ function world.boot(spec)
 	world.update()
 	world.check()
 	return ns
+end
+
+-- Runs what waits for a timer, and what that starts, up to a number of rounds.
+function world.later(rounds)
+	for _ = 1, rounds or 1 do
+		local due = world.timers
+		world.timers = {}
+		for _, fn in ipairs(due) do fn() end
+	end
+end
+-- The first half of a new size: the picture has it, the UI still its old width.
+function world.halfway(pw, ph)
+	world.pixels = { pw, ph }
+	world.ns.Fire("DISPLAY_SIZE_CHANGED")
+	world.update()
+	world.check()
+end
+
+-- Resizes the game's window, as when a foldable phone opens or closes.
+function world.resize(pw, ph)
+	world.pixels = { pw, ph }
+	W = H * pw / ph
+	world.ns.Fire("DISPLAY_SIZE_CHANGED")
+	world.update()
+	world.check()
 end
 
 -- Every frame's place, size, shown state, attributes, drivers, touch area and transparency, as text per name.

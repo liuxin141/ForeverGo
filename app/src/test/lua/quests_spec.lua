@@ -85,6 +85,7 @@ GetQuestLogSpecialItemCooldown = function() return 5, 30, 1 end
 local handlers, waiting = {}, {}
 local screenW, screenH = 1734, 768
 local ns = {
+	Fishing = function() return false end,
 	app = {},
 	app = {}, db = { hud = {} }, char = {},
 	flags = { hud = true, hudTracker = true, questBox = true, hudUnitFrames = true, touch = true },
@@ -403,7 +404,7 @@ C_Texture = nil
 ns.Get = nil
 fire("FWT_SETTING", "questBg")
 local d = ns.def
-assert(d.id == "quests" and d.frame == Q.frame and d.fixed and d.setting.key == "questBg" and d.option.key == "questBgFade", "Edit Mode element: opacity slider, Faded edges, fixed")
+assert(d.id == "quests" and d.frame == Q.frame and d.setting.key == "questBg" and d.option.key == "questBgFade", "Edit Mode element: opacity slider, Faded edges")
 
 -- Group tab: the state driver goes on the box.
 IsInGroup = function() return true end

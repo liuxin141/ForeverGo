@@ -42,6 +42,7 @@ local function build(page, ui)
 	ui.Section("Edit the HUD")
 	ui.Button("Edit Mode", function() EM.Enter() end)
 	ui.Info("", nil, { desc = EDIT_HINT })
+	if Buttons then ui.Button("Reset menu order", Buttons.ResetMenuOrder, { disabled = function() if not Buttons.MenuReordered() then return "" end end }) end
 
 	-- Size, gap, places and pages of the grid are in its Edit Mode.
 	if onGrid() then return blizzardButton(ui, page.content:GetParent()) end
@@ -64,6 +65,8 @@ end
 
 local function register() Hub.AddPage("layout", { title = "Layout", icon = "Interface\\AddOns\\ForeverGo\\Art\\tab_layout", order = 10, hint = " ", build = build }) end
 register()
+
+ns.Listen("FWT_MENU_ORDER", Hub.Refresh)
 
 local was = false
 ns.Listen("FWT_GRID", function()

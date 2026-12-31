@@ -13,6 +13,10 @@ data class GameInstall(val root: String, val product: WowProduct, val version: S
 
 /** Finds existing WoW Forever installs on the device's storage volumes. */
 object InstallScanner {
+    private const val SYSTEM_ONLY = "/mnt/media_rw/"
+
+    /** AID_EXTERNAL_STORAGE. */
+    private const val EXTERNAL_STORAGE_GROUP = "1077"
 
     fun scan(storageRoots: List<File>, maxDepth: Int = 3): List<GameInstall> {
         val found = mutableListOf<GameInstall>()
@@ -56,6 +60,19 @@ object InstallScanner {
             }
         }
         return roots.toList()
+    }
+
+    /**
+     * Some phones (Galaxy S25 Ultra, Z Fold6) mount a USB drive for the system only, at /mnt/media_rw. Android opens those to an app
+     * with "All files access" through a group a process gets when it starts, so an app that was just allowed can't read them yet.
+     */
+    fun needsAppRestart(drive: File) = needsAppRestart(drive, runCatching { File("/proc/self/status").readText() }.getOrDefault(""))
+
+    /** Pure. [status] is this process's /proc status. With the group and still no access, a restart wouldn't help. */
+    internal fun needsAppRestart(drive: File, status: String): Boolean {
+        if (!drive.path.startsWith(SYSTEM_ONLY) || drive.canRead()) return false
+        val groups = status.lineSequence().firstOrNull { it.startsWith("Groups:") } ?: return false
+        return EXTERNAL_STORAGE_GROUP !in groups.removePrefix("Groups:").trim().split(' ')
     }
 
     /** The app's own folder on each mounted volume, internal first. It needs no file access, and Android deletes it with the app. */

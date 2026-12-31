@@ -19,9 +19,10 @@ end
 
 local files = toc("ForeverGo")
 assert(files[1] == "Settings.lua" and #files > 5, "core TOC read")
-local touchFiles, padFiles = toc("ForeverGo_Touch"), toc("ForeverGo_Controller")
+local touchFiles, padFiles, fishingFiles = toc("ForeverGo_Touch"), toc("ForeverGo_Controller"), toc("ForeverGo_Fishing")
 assert(touchFiles[1] == "TouchCore.lua" and #touchFiles > 15, "touch TOC read")
 assert(#padFiles == 1, "controller TOC read")
+assert(#fishingFiles >= 2, "fishing TOC read")
 
 local function boot(settings)
 	local touched, printed = {}, {}
@@ -49,7 +50,7 @@ local function inert(settings, what)
 end
 
 -- A mode addon without the core's namespace reads ForeverGoUI and nothing else.
-for _, entry in ipairs({ { "ForeverGo_Touch", touchFiles }, { "ForeverGo_Controller", padFiles } }) do
+for _, entry in ipairs({ { "ForeverGo_Touch", touchFiles }, { "ForeverGo_Controller", padFiles }, { "ForeverGo_Fishing", fishingFiles } }) do
 	for _, name in ipairs(entry[2]) do
 		local reads = {}
 		local env = setmetatable({}, {

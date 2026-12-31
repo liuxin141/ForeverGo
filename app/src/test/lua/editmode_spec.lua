@@ -56,6 +56,7 @@ local defs = { wheel = def, ["key:JUMP"] = jump }
 local list = { def, jump }
 local rects = { wheel = { 1400, 500, 1600, 700 }, ["key:JUMP"] = { 1453, 704, 1495, 746 } }
 local ns = {
+	Fishing = function() return false end,
 	app = {},
 	char = { layout = layout }, db = {},
 	Screen = function() return W, H end, Dp = function(v) return v end, Unit = function(v) return v end,
@@ -495,18 +496,19 @@ do
 	ns.db.layouts["Realm-Column"], layout.stance, ns.char.draft, list[#list] = nil, nil, nil, nil
 end
 
--- The quest box: the size is its background opacity (questBg, a setting in 0..1), the option its faded edges, a note says it
--- does not move; a drag leaves it where it is, Reset puts both settings back to their defaults.
+-- The quest box: the size is its background opacity (questBg, a setting in 0..1), the option its faded edges, a note says what it
+-- follows; the first move keeps the height it has then, Reset puts the place and both settings back to their defaults.
 ns.DEFAULTS = { questBg = 0.35, questBgFade = true }
 settings.questBg, settings.questBgFade, setCalls = 0.35, true, 0
-local quests = { id = "quests", name = "Quest box", frame = frame(), default = {}, fixed = "Position follows the left column.",
+local tall = 300
+local quests = { id = "quests", name = "Quest box", frame = frame(), default = {}, note = function(place) return place.h and "stays" or "follows" end, height = function() return tall end,
 	setting = { key = "questBg", label = "Background" }, option = { key = "questBgFade", label = "Faded edges" }, resets = { "questBg", "questBgFade" } }
 defs.quests, rects.quests = quests, { 40, 200, 340, 500 }
 list[#list + 1] = quests
 EM.Enter()
 EM.Select("quests")
 local note
-for _, it in ipairs(row.items) do if type(it) == "table" and it.text == quests.fixed then note = it end end
+for _, it in ipairs(row.items) do if type(it) == "table" and it.text == "follows" then note = it end end
 assert(row.label.shown and row.label.text == "Background" and row.size.value.text.text == "35%" and option.label.text == "Faded edges" and lit(option) and note.shown, "Background 35 %, Faded edges, the note")
 EM.SetScale("quests", 62)
 assert(settings.questBg == 0.6 and layout.quests == nil and not EM.IsDirty(), "the size sets questBg on the 5% grid, not the layout")
@@ -520,9 +522,12 @@ mover.OnMouseDown(mover, "LeftButton")
 cx = 300
 mover.OnUpdate(mover)
 mover.OnMouseUp(mover)
-assert(layout.quests == nil and not EM.IsDirty(), "a drag does not move it")
+assert(layout.quests.point and layout.quests.h == 300 and EM.IsDirty() and note.text == "stays", "a drag moves it and keeps its height")
+tall = 200
+EM.Nudge({ 1, 0 })
+assert(layout.quests.h == 300, "the height of the first move stays")
 EM.Reset("quests")
-assert(settings.questBg == 0.35 and settings.questBgFade == true, "Reset: the defaults")
+assert(layout.quests == nil and note.text == "follows" and settings.questBg == 0.35 and settings.questBgFade == true, "Reset: the defaults")
 EM.Select("key:JUMP")
 assert(not row.label.shown and not note.shown, "other elements: the scale, no note")
 GetCursorPosition = function() return 0, 0 end
@@ -571,15 +576,15 @@ local ui = {
 	Button = function(l, fn, o) return row("button", l, o, fn) end,
 }
 page.spec.build(page, ui)
-local want = "Edit the HUD,Edit Mode,,Global,Quick button size,Quick button gap,+ Quick button,Reset whole layout"
+local want = "Edit the HUD,Edit Mode,,Reset menu order,Global,Quick button size,Quick button gap,+ Quick button,Reset whole layout"
 assert(table.concat(labels, ",") == want, table.concat(labels, ","))
 assert(rows[3].opts.desc == "Move, scale or hide any touch button. Tap one on screen to change just that one.", "grey hint under Edit Mode")
 for _, r in ipairs(rows) do assert(not (r.opts.desc or ""):find("Tap an element"), "no red element hint") end
-local size, gap = rows[5].opts, rows[6].opts
+local size, gap = rows[6].opts, rows[7].opts
 assert(size.step == 1 and gap.step == 1 and size.min == 26 and size.max == 44 and size.unit == " dp", "1 dp steps")
 size.set(33)
 assert(grid.slot == 33 and size.get() == 33, "size reaches Buttons.SetQuickGrid")
-rows[7].fn()
+rows[8].fn()
 assert(added == 1, "+ Quick button adds one")
 closedBefore = hub.closed
 rows[2].fn()
@@ -588,7 +593,7 @@ EM.Exit()
 layout.left = { point = "TOPLEFT", x = 1, y = 1, scale = 1, visible = true }
 local hudResets = 0
 ns.HudReset = function() hudResets = hudResets + 1 end
-rows[8].fn()
+rows[9].fn()
 assert(popupText == "Reset every touch button to its default place, size and visibility?" and layout.left == nil, "Reset whole layout asks, then resets")
 assert(hudResets == 1, "and reseeds the active Mobile Touch layout")
 print("editmode_spec ok")

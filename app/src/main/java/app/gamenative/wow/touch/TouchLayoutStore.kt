@@ -36,6 +36,13 @@ object TouchLayoutStore {
     const val LATCH_H_DP = 114f
     // The addon reserves 262 dp from the right edge for the wheel and the quick buttons.
     private const val KEYS_RIGHT_DP = 266f
+    // The fishing mode's screen (Fishing.lua). An opened foldable is about square and never this much higher than wide.
+    private const val UPRIGHT = 1.2f
+    private const val UPRIGHT_WHEEL_DP = 238f
+    private const val UPRIGHT_STICK_H_DP = 246f
+    private const val UPRIGHT_CHAT_DP = 312f
+    private const val UPRIGHT_LINE_DP = 30f
+    private const val UPRIGHT_SIDE_DP = 8f
 
     val KEY_IDS = KeyButton.entries.map { "key:${it.id}" }
     /** Controls the addon's Edit Mode moves and resizes, by the addon's key name; TouchKeySync brings their moves back. */
@@ -103,9 +110,8 @@ object TouchLayoutStore {
     }
 
     /** Fractions of the game surface for every shown, switched-on control. */
-    fun normalizedRects(context: Context, widthPx: Int, heightPx: Int, density: Float): Map<String, RectF> {
+    fun normalizedRects(context: Context, widthPx: Int, heightPx: Int, density: Float, safe: SafeArea = safeArea(context)): Map<String, RectF> {
         val (w, h) = widthPx.toFloat() to heightPx.toFloat()
-        val safe = safeArea(context)
         return load(context, profile()).elements.filter { it.visible && enabled(context, it.id) }.associate { p ->
             val (left, top, right, bottom) = bounds(p, w, h, density, safe)
             p.id to RectF(left / w, top / h, right / w, bottom / h)
@@ -121,8 +127,42 @@ object TouchLayoutStore {
         else -> 2 * TouchSpec.KEY_BTN_R_DP to 2 * TouchSpec.KEY_BTN_R_DP
     }
 
+    /**
+     * [p] on the fishing mode's upright screen. The addon has the same places (Fishing.lua KEYS). Only size and visibility are the
+     * player's: nothing can be moved there, so nothing of it is ever saved.
+     */
+    fun upright(p: Placed) = when (p.id) {
+        "stick" -> p.copy(anchor = Anchor.BOTTOMLEFT, xDp = 0f, yDp = 0f, scale = minOf(p.scale, 1f))
+        "key:CHAT" -> p.copy(anchor = Anchor.BOTTOMLEFT, xDp = 11f, yDp = 11f)
+        // At the end of the chat's typing line, and only as large as that is high.
+        "mic" -> p.copy(anchor = Anchor.BOTTOMRIGHT, xDp = 12f, yDp = UPRIGHT_CHAT_DP, scale = 1f)
+        "latch" -> p.copy(anchor = Anchor.BOTTOMLEFT, xDp = 8f, yDp = 162f)
+        "key:JUMP" -> p.copy(anchor = Anchor.BOTTOMRIGHT, xDp = 168.5f, yDp = 22f)
+        else -> p
+    }
+
+    /** left, top, right, bottom in px of the upright chat's typing line, up to the microphone (Upright.lua). */
+    fun typingLine(w: Int, h: Int, density: Float) = intArrayOf((UPRIGHT_SIDE_DP * density).toInt(), h - ((UPRIGHT_CHAT_DP + UPRIGHT_LINE_DP) * density).toInt(), w - (52 * density).toInt(), h - (UPRIGHT_CHAT_DP * density).toInt())
+
+    /**
+     * [layout] with every control whose middle lies off the [w] x [h] px screen back in its standard place. No player can put one
+     * there; a turn of the fishing mode in Dev 237 to 239 did, and took Jump away.
+     */
+    fun onScreen(layout: TouchLayout, w: Float, h: Float, density: Float): TouchLayout {
+        val home = defaults().elements.associateBy { it.id }
+        return layout.copy(elements = layout.elements.map { p ->
+            val (ew, eh) = sizePx(p.id, p.scale, w, h, density)
+            val (c, r) = col(p.anchor) to row(p.anchor)
+            val x = c * (w - ew) / 2 + sign(c) * p.xDp * density + ew / 2
+            val y = r * (h - eh) / 2 + sign(r) * p.yDp * density + eh / 2
+            if (x in 0f..w && y in 0f..h) p else home[p.id]?.copy(scale = p.scale, visible = p.visible) ?: p
+        })
+    }
+
     /** Element size in px; the stick zone is a share of the screen, everything else a dp design size. */
     fun sizePx(id: String, scale: Float, w: Float, h: Float, density: Float): Pair<Float, Float> {
+        // Upright it is as wide as the wheel leaves it, and ends under the row of small buttons.
+        if (id == "stick" && h > w * UPRIGHT) return minOf(w * TouchSpec.STICK_ZONE_W_FRAC * scale, w - UPRIGHT_WHEEL_DP * density) to minOf(h * TouchSpec.STICK_ZONE_H_FRAC * scale, UPRIGHT_STICK_H_DP * density)
         if (id == "stick") return minOf(w, w * TouchSpec.STICK_ZONE_W_FRAC * scale) to minOf(h, h * TouchSpec.STICK_ZONE_H_FRAC * scale)
         val (wDp, hDp) = sizeDp(id)
         return minOf(w, wDp * scale * density) to minOf(h, hDp * scale * density)
@@ -145,6 +185,9 @@ object TouchLayoutStore {
         val (c, r) = col(p.anchor) to row(p.anchor)
         val left = (c * (w - ew) / 2 + sign(c) * p.xDp * density).coerceIn(0f, w - ew)
         val top = (r * (h - eh) / 2 + sign(r) * p.yDp * density).coerceIn(0f, h - eh)
+        // Upright the cutout is at the top, and the stick's zone may reach into the corner.
+        if (h > w * UPRIGHT) return floatArrayOf(left, top, left + ew, top + eh)
+
         return safePlace(floatArrayOf(left, top, left + ew, top + eh), w, h, if (atDefault(p)) safe else safe.copy(side = 0f))
     }
 

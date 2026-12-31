@@ -294,7 +294,8 @@ void VulkanRendererContext::scanoutSetCursorImage(void* pixels, short w, short h
 
     { std::lock_guard<std::mutex> lk(scanoutMutex);
       cursorImageDirty = true; }
-    needsRender.store(true, std::memory_order_release);
+    configDirty.store(true);
+    needsRender.store(true);
     dirtyCV.notify_one();
 }
 

@@ -198,7 +198,7 @@ UIErrorsFrame = { AddMessage = function(_, msg) uiErrors[#uiErrors + 1] = msg en
 local hubOpen, hubPages, entered, editBack = false, {}, 0, nil
 local escapes = {}
 local ns = {
-	app = {}, char = {},
+	app = {}, char = {}, SheetBottom = function() return 20 end,
 	Place = function() return { point = "CENTER", x = 0, y = 0 } end,
 	Dp = function(v) return v * DP end, Unit = function(v) return v / DP end, Print = noop,
 	Get = function(key) if key == "lockButtons" then return lockButtons end return key == "wheel" end,

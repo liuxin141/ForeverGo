@@ -1,6 +1,6 @@
 // What VK_GOOGLE_display_timing says about the images on screen, and the Dev even-spacing trial: it asks the display to
 // spread the images of one pass over the source period. Dev builds only. Nothing here waits. Everything except the source
-// samples runs on the render thread.
+// samples and taking the counts runs on the render thread.
 #include "VulkanRendererContext.h"
 
 #include <ctime>
@@ -11,6 +11,8 @@ static constexpr uint64_t NO_TIME = (uint64_t)INT64_MIN;
 static constexpr int64_t REFRESH_CHECK_NS = 1'000'000'000;
 
 std::atomic<int> VulkanRendererContext::spacingMode{SPACING_NONE};
+std::atomic<bool> VulkanRendererContext::plainCounting{false};
+std::atomic<bool> VulkanRendererContext::gameSizeSwapchain{false};
 
 int64_t VulkanRendererContext::spacingClock() {
     timespec t{};
@@ -24,6 +26,7 @@ void VulkanRendererContext::spacingSwapchain(VkPresentModeKHR mode) {
     spacingRefreshCheckNs = 0;
     for (auto& s : spacingSent) s = {};
     spacingShown = {};
+    plainShownNs = 0;
 }
 
 void VulkanRendererContext::spacingCheckRefresh(int64_t now) {
@@ -47,6 +50,7 @@ void VulkanRendererContext::spacingFeedback() {
         shown.shownNs = (int64_t)past[i].actualPresentTime;
         if (shown.id != past[i].presentID || shown.shownNs <= 0) continue;
 
+        if (shown.plain) { plainShown(shown); continue; }
         const double refresh = spacingPhase.refreshNs;
         const bool follows = spacingShown.id + 1 == shown.id && shown.shownNs > spacingShown.shownNs;
         const double gap = follows ? (double)(shown.shownNs - spacingShown.shownNs) : 0;
@@ -86,6 +90,44 @@ void VulkanRendererContext::spacingStamp(VkPresentInfoKHR& info, SpacingTimes& t
     times.time = {id, earliest ? (uint64_t)earliest : NO_TIME};
     times.info = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &times.time};
     info.pNext = &times.info;
+}
+
+// The compositor also draws for a cursor or a moved window, so only images with a new frame of the game are measured.
+void VulkanRendererContext::plainShown(const SpacingImage& shown) {
+    // The time of an image in between is missing, and it may have been the game's.
+    if (shown.id != plainLastId + 1) plainShownNs = 0;
+    plainLastId = shown.id;
+    if (!shown.fresh) return;
+
+    const double refresh = spacingPhase.refreshNs;
+    if (plainShownNs && refresh > 0) {
+        const int refreshes = (int)std::lround((double)(shown.shownNs - plainShownNs) / refresh);
+        plainGaps[std::min(std::max(refreshes, 1), PLAIN_GAPS) - 1].fetch_add(1, std::memory_order_relaxed);
+    }
+    plainShownNs = shown.shownNs;
+}
+
+void VulkanRendererContext::plainStamp(VkPresentInfoKHR& info, SpacingTimes& times, const fgs::SourcePeriod& source) {
+    spacingCheckRefresh(spacingClock());
+    spacingFeedback();
+    plainRefreshNs.store((int64_t)spacingPhase.refreshNs, std::memory_order_relaxed);
+
+    const uint32_t id = ++spacingLastId;
+    SpacingImage& sent = spacingSent[id % SPACING_IMAGES];
+    sent = {};
+    sent.id = id;
+    sent.plain = true;
+    sent.fresh = source.count != spacingSeen;
+    spacingSeen = source.count;
+    times.time = {id, NO_TIME};
+    times.info = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &times.time};
+    info.pNext = &times.info;
+}
+
+void VulkanRendererContext::takePlainCounts(int64_t (&out)[2 + PLAIN_GAPS]) {
+    out[0] = plainRefreshNs.load(std::memory_order_relaxed);
+    out[1] = spacingFifo;
+    for (int i = 0; i < PLAIN_GAPS; i++) out[2 + i] = plainGaps[i].exchange(0, std::memory_order_relaxed);
 }
 
 // How many refreshes passed between two images on screen, as `1:120 4:119`; the last one counts everything longer.

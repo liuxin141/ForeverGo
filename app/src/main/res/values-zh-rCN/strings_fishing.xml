@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">钓鱼模式</string>
+    <string name="fw_fishing_mode_tip">在快捷菜单和齿轮菜单中添加按钮：竖屏游玩，主按钮为钓鱼</string>
+    <string name="fw_fishing_mode_refused">游戏无法切换为竖屏</string>
+    <string name="fw_fishing_warning">这可能违反暴雪的条款。我们不确定。使用风险由你自行承担。</string>
+    <string name="fw_fishing_ask">开启钓鱼模式？</string>
+    <string name="fw_fishing_understand">我了解风险并自行承担责任</string>
+    <string name="fw_fishing_turn_on">开启</string>
+    <string name="fw_fishing_start">以钓鱼模式启动游戏</string>
+    <string name="fw_fishing_bite">咬钩时振动</string>
+</resources>

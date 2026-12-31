@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextOverflow
 
 import app.gamenative.wow.LayoutBackup
+import app.gamenative.wow.addons.AddonAutoUpdate
 import app.gamenative.R
 import app.gamenative.wow.ui.theme.Fw
 import app.gamenative.wow.product.GameRegion
@@ -77,6 +78,8 @@ internal fun GamePane(launcher: LauncherController, onOpen: (SettingsPage) -> Un
 
     FwGroup {
         StartOnOpenRow()
+
+        AddonUpdatesRow()
 
         FwNavRow(
             stringResource(R.string.fw_layout_backups),
@@ -223,6 +226,18 @@ internal fun StartOnOpenRow() {
         WoWLauncherState.setStartsOnOpen(context, next)
     }
     FwSwitchRow(stringResource(R.string.fw_start_on_open), on, ::change, tip = stringResource(R.string.fw_set_start_tip), icon = FwIcons.Auto)
+}
+
+/** Settings, Game: whether addons are updated when the app opens. */
+@Composable
+private fun AddonUpdatesRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(AddonAutoUpdate.isOn(context)) }
+    fun change(next: Boolean) {
+        on = next
+        AddonAutoUpdate.set(context, next)
+    }
+    FwSwitchRow(stringResource(R.string.fw_addon_auto_update), on, ::change, tip = stringResource(R.string.fw_addon_auto_update_tip), icon = FwIcons.Addons)
 }
 
 /** Settings, Layout backups: put back the Edit Mode layouts and keybinds the app saved before a launch. */

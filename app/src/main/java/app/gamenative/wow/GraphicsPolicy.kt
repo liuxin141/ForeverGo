@@ -1,5 +1,6 @@
 package app.gamenative.wow
 
+import app.gamenative.BuildConfig
 import app.gamenative.ui.screen.wow.DXVK_CACHED
 import app.gamenative.ui.screen.wow.DXVK_PATCHED
 import app.gamenative.ui.screen.wow.DXVK_STANDARD
@@ -10,10 +11,23 @@ import java.io.File
 import org.json.JSONObject
 
 /** The Vulkan wrapper the game's DXVK talks to. Automatic picks per GPU, see [resolveWrapper]. */
-enum class GraphicsWrapper { AUTO, STANDARD, GAMENATIVE }
+enum class GraphicsWrapper {
+    AUTO, STANDARD, GAMENATIVE,
+
+    /** GameNative's build of 27 December 2026, to try before it replaces [GAMENATIVE]. Its archive is only in Dev builds. */
+    GAMENATIVE_NEXT;
+
+    companion object {
+        fun choices(dev: Boolean = BuildConfig.DEV) = if (dev) entries else entries - GAMENATIVE_NEXT
+    }
+}
 
 internal const val STANDARD_WRAPPER = "Wrapper"
 internal const val GAMENATIVE_WRAPPER = "wrapper-gamenative"
+internal const val GAMENATIVE_NEXT_WRAPPER = "wrapper-gamenative-20261227.1"
+
+/** Both GameNative builds take the same settings. */
+internal fun isGameNativeWrapper(id: String) = id.equals(GAMENATIVE_WRAPPER, true) || id.equals(GAMENATIVE_NEXT_WRAPPER, true)
 
 // Labels of non-Adreno, non-Mali profiles are the GL renderer string, see GpuProfile.forRenderer.
 private val GAMENATIVE_VENDORS = Regex("""\b(Xclipse|PowerVR)\b""", RegexOption.IGNORE_CASE)
@@ -22,6 +36,7 @@ private val GAMENATIVE_VENDORS = Regex("""\b(Xclipse|PowerVR)\b""", RegexOption.
 internal fun resolveWrapper(gpu: GpuProfile, choice: GraphicsWrapper): String = when (choice) {
     GraphicsWrapper.STANDARD -> STANDARD_WRAPPER
     GraphicsWrapper.GAMENATIVE -> GAMENATIVE_WRAPPER
+    GraphicsWrapper.GAMENATIVE_NEXT -> GAMENATIVE_NEXT_WRAPPER
     GraphicsWrapper.AUTO -> if (!gpu.isAdreno && (gpu.isMali || gpu.isPowerVr || GAMENATIVE_VENDORS.containsMatchIn(gpu.label))) GAMENATIVE_WRAPPER else STANDARD_WRAPPER
 }
 
@@ -116,7 +131,7 @@ internal fun supportedOverrides(
             GraphicsOption.UBWC -> turnip && manufacturer.equals("samsung", true)
             // Only Adreno is known to read BC textures itself. Without conversion other GPUs can't show the game.
             GraphicsOption.BCN -> value == "full" || gpu.isAdreno
-            GraphicsOption.TEXTURE_CACHE -> wrapper == GAMENATIVE_WRAPPER
+            GraphicsOption.TEXTURE_CACHE -> isGameNativeWrapper(wrapper)
             GraphicsOption.MEMORY -> gpu.maxDeviceMemory == 0 || value.toInt() < gpu.maxDeviceMemory
             // Mesa's own cache, or DXVK's for the other drivers.
             GraphicsOption.SHADER_CACHE, GraphicsOption.SHADER_HUD -> true

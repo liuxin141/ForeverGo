@@ -28,6 +28,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.system.Os
 import android.view.Display
+import app.gamenative.wow.HeatReader
 import java.io.File
 import java.util.Locale
 
@@ -148,7 +149,7 @@ internal object PhoneLog {
         val power = context.getSystemService(PowerManager::class.java)
         return listOf(
             "battery saver ${on(power.isPowerSaveMode)}", "doze ${on(power.isDeviceIdleMode)}", "sustained performance ${on(power.isSustainedPerformanceModeSupported)}",
-            "thermal ${SessionTelemetry.thermalName(power.currentThermalStatus)}",
+            "thermal ${HeatReader.phone.read(power) ?: "unknown"}",
         ).joinToString()
     }
 

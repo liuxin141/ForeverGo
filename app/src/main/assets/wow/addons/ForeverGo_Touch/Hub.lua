@@ -533,7 +533,9 @@ local function badges()
 end
 
 local function place()
-	local dock, scale = ns.Dock(), ns.Dp(HUB_SCALE)
+	local dock = ns.Dock()
+	-- The tabs hang off the sheet's right side, so the width counts them too.
+	local scale = math.min(ns.Dp(HUB_SCALE), (dock.edge - dock.left) / (BODY_W + TAB_W))
 	local top = ns.CrestTop(dock.top, scale)
 	hub:SetScale(scale)
 	hub:SetSize(BODY_W, (dock.bottom - top) / scale)

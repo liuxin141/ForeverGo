@@ -89,7 +89,7 @@ internal class AddonLinker(private val addonsDir: File, private val providers: L
             .values
             .map { same ->
                 same.reduce { a, b ->
-                    a.copy(folders = (a.folders + b.folders).distinct(), source = listOfNotNull(a.source, b.source).firstOrNull { it.fileId != null } ?: a.source)
+                    a.copy(folders = (a.folders + b.folders).distinct(), source = listOfNotNull(a.source, b.source).firstOrNull { it.fileId != null } ?: a.source, favorite = a.favorite || b.favorite)
                 }
             }
 

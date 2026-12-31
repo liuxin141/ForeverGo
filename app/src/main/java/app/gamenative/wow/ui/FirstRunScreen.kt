@@ -111,6 +111,7 @@ import app.gamenative.wow.ui.components.fwCard
 import app.gamenative.wow.ui.components.fwFocus
 import app.gamenative.wow.ui.components.rememberDownloadSpeed
 import app.gamenative.wow.ui.theme.Fw
+import com.winlator.core.AppUtils
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -430,11 +431,13 @@ private fun FindGame(launcher: LauncherController, onUse: () -> Unit, onInstall:
     var found by remember { mutableStateOf<List<GameInstall>?>(null) }
     var selectedIndex by remember { mutableIntStateOf(0) }
     var canLook by remember { mutableStateOf(StorageUtils.hasStoragePermission(context, SHARED_ROOT)) }
+    var needsRestart by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // Rescans whenever the screen comes back, e.g. after granting "All files access" in Settings.
     LifecycleResumeEffect(Unit) {
         canLook = StorageUtils.hasStoragePermission(context, SHARED_ROOT)
         val job = scope.launch {
+            needsRestart = canLook && withContext(Dispatchers.IO) { InstallScanner.storageRoots(context).any(InstallScanner::needsAppRestart) }
             found = withContext(Dispatchers.IO) { InstallScanner.scan(InstallScanner.storageRoots(context) + InstallScanner.appRoots(context)) }
         }
         onPauseOrDispose { job.cancel() }
@@ -494,11 +497,15 @@ private fun FindGame(launcher: LauncherController, onUse: () -> Unit, onInstall:
                 }
             }
         }
+        if (needsRestart) Text(stringResource(R.string.fw_drive_needs_restart), style = Fw.Secondary.copy(color = Fw.Bone))
+
         launcher.errorMessage?.let { Text(it, style = Fw.Secondary.copy(color = Fw.Warn)) }
 
         // The other ways on. What the button at the bottom does isn't listed again.
         FwGroup {
             if (picked != null && !canLook) FwNavRow(stringResource(R.string.fw_allow_file_access), launcher::openStorageSettings, icon = FwIcons.Lock)
+
+            if (needsRestart) FwNavRow(stringResource(R.string.fw_restart_app), { AppUtils.restartApplication(context) }, icon = FwIcons.Storage)
 
             FwNavRow(stringResource(R.string.fw_choose_folder), { picker.launch(null) }, icon = FwIcons.Files)
 
@@ -536,6 +543,7 @@ fun InstallStep(
     var rootIndex by remember(picked) { mutableStateOf(if (roots.size > 1) 1 else 0) }
     val root = roots.getOrNull(rootIndex)
     var allowed by remember(root) { mutableStateOf(root == null || StorageUtils.hasStoragePermission(context, root.path)) }
+    val needsRestart = remember(root, allowed) { allowed && root != null && InstallScanner.needsAppRestart(root) }
     LifecycleResumeEffect(root) {
         allowed = root == null || StorageUtils.hasStoragePermission(context, root.path)
         onPauseOrDispose {}
@@ -632,7 +640,9 @@ fun InstallStep(
             frame(title, {
                 stepBack(onBack)
 
-                if (allowed) {
+                if (needsRestart) {
+                    FwButton(stringResource(R.string.fw_restart_app), { AppUtils.restartApplication(context) })
+                } else if (allowed) {
                     FwButton(
                         stringResource(R.string.fw_download_and_install),
                         {
@@ -663,6 +673,8 @@ fun InstallStep(
                 }
 
                 if (!allowed) Text(stringResource(R.string.fw_find_game_permission), style = Fw.Secondary.copy(color = Fw.Bone))
+
+                if (needsRestart) Text(stringResource(R.string.fw_drive_needs_restart), style = Fw.Secondary.copy(color = Fw.Bone))
 
                 FwGroup {
                     if (storage == null) FwChoiceRow(stringResource(R.string.fw_storage), GameStorage.entries.map { stringResource(it.label) }, picked.ordinal, { picked = GameStorage.entries[it] }, icon = FwIcons.Storage)

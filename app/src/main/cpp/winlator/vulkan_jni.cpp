@@ -115,6 +115,11 @@ Java_com_winlator_renderer_VulkanRenderer_nativeGetXrTargetExtent(JNIEnv*, jobje
     return r ? (jlong)r->xrTargetExtentPacked() : 0;
 }
 extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_renderer_VulkanRenderer_nativeSetScreenSize(JNIEnv*, jobject, jlong handle, jint w, jint h) {
+    auto* r=reinterpret_cast<VulkanRendererContext*>(handle); if (r) r->setScreenSize(w,h);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_renderer_VulkanRenderer_nativeSetTransform(
     JNIEnv*, jobject, jlong handle, jfloat ox, jfloat oy, jfloat sx, jfloat sy)
 {
@@ -329,6 +334,25 @@ Java_com_winlator_renderer_VulkanRenderer_nativeSetFrameGeneration(JNIEnv* env, 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_renderer_VulkanRenderer_nativeSetFrameSpacing(JNIEnv*, jclass, jint mode) {
     VulkanRendererContext::spacingMode.store((int)mode);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_renderer_VulkanRenderer_nativeCountPlainFrames(JNIEnv*, jclass, jboolean on) {
+    VulkanRendererContext::plainCounting.store(on);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_renderer_VulkanRenderer_nativeSetGameSizeSwapchain(JNIEnv*, jclass, jboolean on) {
+    VulkanRendererContext::gameSizeSwapchain.store(on);
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_winlator_renderer_VulkanRenderer_nativeTakePlainCounts(JNIEnv* env, jobject, jlong handle) {
+    int64_t counts[2 + VulkanRendererContext::PLAIN_GAPS];
+    reinterpret_cast<VulkanRendererContext*>(handle)->takePlainCounts(counts);
+    jlongArray out = env->NewLongArray(std::size(counts));
+    if (out) env->SetLongArrayRegion(out, 0, std::size(counts), reinterpret_cast<const jlong*>(counts));
+    return out;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

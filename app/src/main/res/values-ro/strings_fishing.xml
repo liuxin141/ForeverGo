@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">Mod pescuit</string>
+    <string name="fw_fishing_mode_tip">Adaugă un buton în Meniul rapid și în meniul cu rotiță: joacă pe verticală, cu Pescuit pe butonul principal</string>
+    <string name="fw_fishing_mode_refused">Jocul nu a putut fi întors pe verticală</string>
+    <string name="fw_fishing_warning">Acest lucru poate încălca termenii Blizzard. Nu suntem siguri. Îl folosești pe propriul risc.</string>
+    <string name="fw_fishing_ask">Activezi modul pescuit?</string>
+    <string name="fw_fishing_understand">Înțeleg riscul și îmi asum responsabilitatea</string>
+    <string name="fw_fishing_turn_on">Activează</string>
+    <string name="fw_fishing_start">Pornește jocul în modul pescuit</string>
+    <string name="fw_fishing_bite">Vibrează când mușcă</string>
+</resources>

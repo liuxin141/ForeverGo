@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,10 +64,16 @@ import app.gamenative.wow.FrameGenReport
 import app.gamenative.wow.FrameGeneration
 import app.gamenative.wow.debug.DebugReport
 import app.gamenative.wow.touch.SessionMode
+import app.gamenative.wow.VirtualPadMode
 import app.gamenative.wow.touch.TouchOption
 import app.gamenative.wow.touch.TouchSession
 import app.gamenative.wow.touch.TouchSettings
 import app.gamenative.wow.touch.UiMode
+import app.gamenative.wow.touch.VirtualPadConfig
+import app.gamenative.wow.touch.VirtualPadOrientation
+import app.gamenative.wow.touch.VirtualPadPrefs
+import app.gamenative.wow.touch.VirtualPadStickLayout
+import app.gamenative.wow.touch.VirtualPadWideMode
 import app.gamenative.wow.ui.OpenerCard
 import app.gamenative.wow.ui.SettingsHeading
 import app.gamenative.wow.ui.components.FwButton
@@ -469,7 +476,11 @@ internal fun setActionBars(context: Context, on: Boolean) {
     TouchSession.wheel(on)
 }
 
-private val UiModeIcons = mapOf(UiMode.AUTO to FwIcons.Auto, UiMode.TOUCH to FwIcons.Touch, UiMode.PAD to FwIcons.Controller, UiMode.DESKTOP to FwIcons.Desktop)
+private val UiModeIcons = mapOf(
+    UiMode.AUTO to FwIcons.Auto, UiMode.TOUCH to FwIcons.Touch,
+    UiMode.PAD to FwIcons.Controller, UiMode.VIRTUAL_PAD to FwIcons.Layout,
+    UiMode.DESKTOP to FwIcons.Desktop,
+)
 
 /** ForeverGo touch session: UI mode, Action bars and the Controller-mode overlay buttons. The session ticker picks the mode up. */
 @Composable
@@ -488,7 +499,8 @@ internal fun ControlsPage(nav: QuickMenuNav) = QuickMenuPageFrame(stringResource
         SettingsHeading(stringResource(R.string.fw_set_play_with))
 
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            UiMode.entries.chunked(2).forEach { pair ->
+            val choices = TouchSettings.uiModes(context).filter { it != UiMode.VIRTUAL_PAD || VirtualPadMode.offered(context) }
+            choices.chunked(2).forEach { pair ->
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { choice ->
                         FwPickCard(
@@ -499,6 +511,8 @@ internal fun ControlsPage(nav: QuickMenuNav) = QuickMenuPageFrame(stringResource
                             icon = UiModeIcons.getValue(choice),
                         )
                     }
+
+                    if (pair.size < 2) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -507,10 +521,93 @@ internal fun ControlsPage(nav: QuickMenuNav) = QuickMenuPageFrame(stringResource
     FwGroup {
         FwSwitchRow(stringResource(R.string.fw_touch_wheel), values[TouchOption.WHEEL] == true, { set(TouchOption.WHEEL, it) }, icon = FwIcons.Layout)
 
-        if (mode == UiMode.PAD || (mode == UiMode.AUTO && TouchSession.mode == SessionMode.PAD)) {
+        if (mode == UiMode.PAD || mode == UiMode.VIRTUAL_PAD || (mode == UiMode.AUTO && TouchSession.mode == SessionMode.PAD)) {
             FwSwitchRow(stringResource(R.string.fw_qm_pad_keyboard), values[TouchOption.PAD_KEYBOARD] == true, { set(TouchOption.PAD_KEYBOARD, it) }, icon = FwIcons.Keyboard)
 
             FwSwitchRow(stringResource(R.string.fw_qm_pad_voice), voice, { voice = it; setVoice(context, it, pad = true) }, icon = FwIcons.Mic)
+        }
+    }
+
+    if (mode == UiMode.VIRTUAL_PAD) {
+        var vpad by remember { mutableStateOf(VirtualPadPrefs.load(context)) }
+        fun updateVpad(transform: VirtualPadConfig.() -> VirtualPadConfig) {
+            val next = vpad.transform().clamped()
+            if (next == vpad) return
+            vpad = next
+            VirtualPadPrefs.save(context, next)
+        }
+        FwGroup {
+            QuickMenuChoice(
+                label = stringResource(R.string.fw_vpad_orientation),
+                icon = FwIcons.Phone,
+                options = listOf(
+                    stringResource(R.string.fw_vpad_orient_auto),
+                    stringResource(R.string.fw_vpad_orient_portrait),
+                    stringResource(R.string.fw_vpad_orient_landscape),
+                ),
+                selected = VirtualPadOrientation.entries.indexOf(vpad.orientation),
+                onSelect = { idx -> updateVpad { copy(orientation = VirtualPadOrientation.entries[idx]) } },
+            )
+            QuickMenuChoice(
+                label = stringResource(R.string.fw_vpad_stick_layout),
+                icon = FwIcons.Controller,
+                options = listOf(
+                    stringResource(R.string.fw_vpad_layout_classic),
+                    stringResource(R.string.fw_vpad_layout_xbox),
+                ),
+                selected = VirtualPadStickLayout.entries.indexOf(vpad.stickLayout),
+                onSelect = { idx -> updateVpad { copy(stickLayout = VirtualPadStickLayout.entries[idx]) } },
+            )
+            QuickMenuChoice(
+                label = stringResource(R.string.fw_vpad_wide_mode),
+                icon = FwIcons.Resolution,
+                options = listOf(
+                    stringResource(R.string.fw_vpad_wide_split),
+                    stringResource(R.string.fw_vpad_wide_overlay),
+                ),
+                selected = VirtualPadWideMode.entries.indexOf(vpad.wideMode),
+                onSelect = { idx -> updateVpad { copy(wideMode = VirtualPadWideMode.entries[idx]) } },
+            )
+            val heightPct = (vpad.gameHeightFraction * 100f).roundToInt()
+            QuickMenuLine(stringResource(R.string.fw_vpad_game_height)) {
+                QuickMenuSlider(
+                    label = stringResource(R.string.fw_vpad_game_height),
+                    value = heightPct.toFloat(),
+                    range = (VirtualPadConfig.MIN_GAME_HEIGHT * 100f)..(VirtualPadConfig.MAX_GAME_HEIGHT * 100f),
+                    step = 1f,
+                    onChange = { v -> updateVpad { copy(gameHeightFraction = v.roundToInt() / 100f) } },
+                    valueLabel = "$heightPct%",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            QuickMenuLine(stringResource(R.string.fw_vpad_button_size)) {
+                QuickMenuSlider(
+                    label = stringResource(R.string.fw_vpad_button_size),
+                    value = vpad.buttonScale,
+                    range = VirtualPadConfig.MIN_BUTTON_SCALE..VirtualPadConfig.MAX_BUTTON_SCALE,
+                    step = 0.05f,
+                    onChange = { v -> updateVpad { copy(buttonScale = (v * 20f).roundToInt() / 20f) } },
+                    valueLabel = "%.2f×".format(Locale.US, vpad.buttonScale),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            QuickMenuLine(stringResource(R.string.fw_vpad_stick_size)) {
+                QuickMenuSlider(
+                    label = stringResource(R.string.fw_vpad_stick_size),
+                    value = vpad.stickScale,
+                    range = VirtualPadConfig.MIN_STICK_SCALE..VirtualPadConfig.MAX_STICK_SCALE,
+                    step = 0.05f,
+                    onChange = { v -> updateVpad { copy(stickScale = (v * 20f).roundToInt() / 20f) } },
+                    valueLabel = "%.2f×".format(Locale.US, vpad.stickScale),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            FwSwitchRow(
+                stringResource(R.string.fw_vpad_trigger_latch),
+                vpad.triggerLatch,
+                { on -> updateVpad { copy(triggerLatch = on) } },
+                icon = FwIcons.Lock,
+            )
         }
     }
 

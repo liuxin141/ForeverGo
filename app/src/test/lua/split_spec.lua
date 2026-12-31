@@ -5,7 +5,7 @@
 dofile("app/src/test/lua/guard.lua")
 local DIR = "app/src/main/assets/wow/addons/ForeverGo/"
 local PAD = "app/src/main/assets/wow/addons/ForeverGo_Controller/"
-local CORE = { "Core.lua", "Control.lua", "ForeverGo.lua", "Beacon.lua", "Haptics.lua", "Options.lua" }
+local CORE = { "Core.lua", "Line.lua", "Control.lua", "ForeverGo.lua", "Beacon.lua", "Haptics.lua", "Options.lua" }
 
 -- Our own frames take any call. Blizzard frames log every call but reads (Get*, Is*, Has*).
 local function own(name)
@@ -148,10 +148,13 @@ command("SESSION_PAD")
 assert(cvars.InputDeviceInterfaceStyle == "1" and ns.styleWritten and ns.reloadWanted and bit(ns, 24), "desktop -> pad asks for a reload")
 ns = boot("pad")
 assert(not ns.styleWritten and not ns.reloadWanted and not bit(ns, 24), "the reload finds the style: no other reload")
--- The boot itself may still fix a wrong style (a crash, an old Config.wtf): that is the load the UI is built from, no reload.
+-- The boot itself may still fix a wrong style (a crash, a mode chosen in the loading screen). Dev 263 showed that this load's UI is
+-- built for the old one: one reload, and none after it.
 cvars.InputDeviceInterfaceStyle = "0"
 ns = boot("pad")
-assert(cvars.InputDeviceInterfaceStyle == "1" and not ns.styleWritten and not ns.reloadWanted, "a boot write asks for no reload")
+assert(cvars.InputDeviceInterfaceStyle == "1" and ns.styleWritten and ns.reloadWanted and bit(ns, 24), "a boot write asks for a reload")
+ns = boot("pad", ns.char)
+assert(not ns.reloadWanted and not bit(ns, 24), "and the next load for none")
 
 -- (a, c) A pad boot loads ForeverGo_Controller and touches no Blizzard frame, hook or Edit Mode API.
 ns = boot("pad")
@@ -170,8 +173,8 @@ clean("pad boot")
 assert(#hooked == 0, "no hooks at all in controller mode")
 
 -- (7) Without hooks the beacon polls chat focus (bit 3, the Android keyboard) and Blizzard's Edit Mode (bit 4), reads only.
--- A refresh shows or hides the beacon frame: count those to see the poll repaint.
-local beacon = created.ForeverywhereTouchBeacon
+-- A refresh shows or hides the line: count those to see the poll repaint.
+local beacon = created.ForeverGoLine
 local function refreshes() return rawget(beacon, "sets") or 0 end
 tick(0.25)
 local before = refreshes()

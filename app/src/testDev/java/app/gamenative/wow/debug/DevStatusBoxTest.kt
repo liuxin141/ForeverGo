@@ -30,29 +30,39 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val LONG_TEXT = "Put the phone down on the table, screen up, and leave it alone until the box turns green again"
-private const val LONG_BEFORE = "Comparing ZeroFG against LSFG at 2x in Orgrimmar with the camera turning slowly"
 
 /** Runs with -Pdev only, like the code it tests. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real text sizes.
 @Config(application = Application::class, sdk = [34])
 class DevStatusBoxTest {
+    /** Every form a script can send, drawn: one row high, and only the text is cut. */
     @Test
-    fun aLongTextAndTheStepBeforeAreShownInFull() {
+    fun everyFormIsOneLine() {
         val app = RuntimeEnvironment.getApplication()
-        DevStatus.save(app, DevStatus(Light.RED, LONG_TEXT, System.currentTimeMillis(), 3, 8, LONG_BEFORE))
+        val dp = app.resources.displayMetrics.density
+        val now = System.currentTimeMillis()
         val box = DevStatusBox(app)
-        box.refresh()
-        val width = (500 * app.resources.displayMetrics.density).toInt()
-        box.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val width = 278 * dp
+        fun line(arg: String) = DevStatus.parse(arg, now)!!.let { box.line(it, width, now) }
 
-        listOf(LONG_TEXT to box.textLayout!!, "✓ $LONG_BEFORE" to box.beforeLayout!!).forEach { (full, layout) ->
-            assertEquals(full, layout.text.toString())
-            assertTrue("${layout.lineCount} lines", layout.lineCount > 1)
-            (0 until layout.lineCount).forEach { assertEquals(0, layout.getEllipsisCount(it)) }
+        assertEquals("Speed test", line("red|Speed test"))
+        assertEquals("Speed test · 7 of 9", line("red|Speed test|7/9"))
+        assertEquals("Speed test · 7 of 9 · 12 min left", line("red|Speed test|7/9|720"))
+        assertEquals("Speed test · 12 min left", line("yellow|Speed test||720"))
+        assertEquals("Phone is free", line("green|Phone is free"))
+        assertEquals("two lines", line("red|two\nlines"))
+        listOf("" to "", "|3/8" to " · 3 of 8", "|3/8|720" to " · 3 of 8 · 12 min left").forEach { (more, tail) ->
+            val long = line("red|$LONG_TEXT$more")
+            assertTrue(long, long.endsWith("…$tail") && long.startsWith("Put the phone"))
         }
-        val lines = box.textLayout!!.height + box.beforeLayout!!.height
-        assertTrue("${box.measuredHeight} px for $lines px of text", box.measuredHeight > lines)
+
+        listOf("red|Speed test", "red|$LONG_TEXT|3/8|720").forEach {
+            DevStatus.save(app, DevStatus.parse(it, now))
+            box.refresh()
+            box.measure(MeasureSpec.makeMeasureSpec((500 * dp).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            assertEquals("only the square's height", (48 * dp).toInt(), box.measuredHeight)
+        }
     }
 }
 
@@ -99,10 +109,10 @@ class DevStatusBoxLauncherTest {
         val withBox = places()
         assertTrue(withBox.size > 5)
 
-        DevStatus.save(app, DevStatus(Light.RED, LONG_TEXT, System.currentTimeMillis(), 3, 8, LONG_BEFORE))
+        DevStatus.save(app, DevStatus(Light.RED, LONG_TEXT, System.currentTimeMillis(), 3, 8))
         compose.runOnUiThread(DevStatusBox::refreshAll)
         compose.waitForIdle()
-        assertEquals("a taller box", withBox, places())
+        assertEquals("a long text", withBox, places())
 
         compose.runOnUiThread { box.visibility = View.GONE }
         compose.waitForIdle()
@@ -158,6 +168,18 @@ class DevStatusBoxLauncherTest {
             decor.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, y, 0))
         }
         assertTrue("the screen under it", below)
+    }
+
+    /** Nothing sends another status: the minutes go down by themselves, also in what a screen reader says. */
+    @Test
+    fun countsDownByItself() {
+        compose.setContent {}
+        DevStatus.save(app, DevStatus.parse("red|Speed test||62", System.currentTimeMillis()))
+        compose.runOnUiThread(DevStatusBox::refreshAll)
+        assertEquals("red: Speed test · 2 min left", box.contentDescription)
+        Thread.sleep(2_100)
+        shadowOf(Looper.getMainLooper()).idleFor(2_100, TimeUnit.MILLISECONDS)
+        assertEquals("red: Speed test · under 1 min", box.contentDescription)
     }
 
     @Test

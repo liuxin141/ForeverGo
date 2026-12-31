@@ -46,7 +46,11 @@ public class XClient implements XResourceManager.OnResourceLifecycleListener {
     public void setEventListenerForWindow(Window window, Bitmask eventMask) {
         EventListener eventListener = eventListeners.get(window);
         if (eventListener != null) window.removeEventListener(eventListener);
-        if (eventMask.isEmpty()) return;
+        if (eventMask.isEmpty()) {
+            // Left in the map, isInterestedIn would still answer for a listener the window no longer has.
+            eventListeners.remove(window);
+            return;
+        }
         eventListener = new EventListener(this, eventMask);
         eventListeners.put(window, eventListener);
         window.addEventListener(eventListener);

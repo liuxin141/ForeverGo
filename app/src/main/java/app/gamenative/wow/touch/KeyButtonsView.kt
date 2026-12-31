@@ -25,12 +25,22 @@ class KeyButtonsView(context: Context, private val sink: TouchSink, private val 
     private var pressed = false
     private var held = false
     private var downAt = 0L
+    private var drewArtwork = false
     private val release = Runnable { letGo() }
     private var unsubscribe: (() -> Unit)? = null
 
+    private fun drawsArtwork() = button != KeyButton.USE && TouchSession.beacon == null
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        unsubscribe = TouchSession.listen { invalidate() }
+        drewArtwork = drawsArtwork()
+        unsubscribe = TouchSession.listen {
+            val wantsArtwork = drawsArtwork()
+            if (wantsArtwork != drewArtwork) {
+                drewArtwork = wantsArtwork
+                invalidate()
+            }
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -51,7 +61,7 @@ class KeyButtonsView(context: Context, private val sink: TouchSink, private val 
         held = false
         pressed = false
         sink.keyUp(button.chord.key)
-        invalidate()
+        if (drawsArtwork() || drewArtwork) invalidate()
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -80,8 +90,10 @@ class KeyButtonsView(context: Context, private val sink: TouchSink, private val 
                     held = true
                     downAt = SystemClock.uptimeMillis()
                     sink.keyDown(button.chord.key)
+                } else if (button == KeyButton.CHAT && TouchSession.ui?.fishing == true) {
+                    TouchSession.toggleChat()
                 } else {
-                    sink.tap(button.chord)
+                    sink.tap(if (button == KeyButton.USE && TouchSession.ui?.fishing == true) FISH_CHORD else button.chord)
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -95,7 +107,7 @@ class KeyButtonsView(context: Context, private val sink: TouchSink, private val 
                 letGo()
             }
         }
-        invalidate()
+        if (drawsArtwork() || drewArtwork) invalidate()
 
         return true
     }

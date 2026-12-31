@@ -93,6 +93,12 @@
                 android:value="Keeps a running game session alive, including its server connection, while the player switches apps." />
         </service>
 
+        <!-- Ends Wine processes a session left behind, also after the app was swiped away. -->
+        <service
+            android:name=".SessionCleanupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <activity-alias
             android:name=".MainActivityAliasDefault"
             android:enabled="true"
@@ -109,6 +115,11 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <!-- The result of an update the app installs itself (SelfInstaller). -->
+        <receiver
+            android:name=".utils.SelfInstallReceiver"
+            android:exported="false" />
 
         <!-- FileProvider for secure file sharing (for APK installation) -->
         <provider

@@ -19,6 +19,8 @@ data class RemoteAddon(
     val categories: Set<AddonCategory> = emptySet(),
     /** Preview image URLs, largest available. */
     val screenshots: List<String> = emptyList(),
+    /** The source says nobody keeps it up any more. */
+    val discontinued: Boolean = false,
 )
 
 /** The addon's own page on its source site, for "Open on ..." links. */

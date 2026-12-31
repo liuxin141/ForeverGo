@@ -1,13 +1,13 @@
 package app.gamenative.wow.touch
 
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import app.gamenative.wow.HeatReader
 import kotlin.math.abs
 import timber.log.Timber
 
@@ -71,8 +71,8 @@ internal class ThermalCapTracker(
 
 /**
  * Automatic frame cap on top of the player's own limiter: low while the app isn't visible, while nobody is playing
- * (no input, or a loading / login screen), and stepped down smoothly when the device enters Android thermal
- * throttling. The cap is never written to the limiter's settings. Main thread only.
+ * (no input, or a loading / login screen), and stepped down smoothly when the device enters thermal
+ * throttling ([HeatReader]). The cap is never written to the limiter's settings. Main thread only.
  */
 object BatterySaver {
     const val BACKGROUND_FPS = 8   // the game's own maxFPSBk, which never fires here: the game isn't told it lost focus
@@ -116,7 +116,7 @@ object BatterySaver {
         }
     }
 
-    /** Maps [PowerManager.getCurrentThermalStatus] to a protective FPS cap (0 = uncapped). Pure, unit tested. */
+    /** Maps [HeatReader]'s status, one of PowerManager.THERMAL_STATUS_*, to a protective FPS cap (0 = uncapped). Pure, unit tested. */
     fun thermalCapForStatus(status: Int): Int = when {
         status >= PowerManager.THERMAL_STATUS_CRITICAL -> THERMAL_CRITICAL_FPS
         status == PowerManager.THERMAL_STATUS_SEVERE -> THERMAL_SEVERE_FPS
@@ -221,12 +221,6 @@ object BatterySaver {
         if (cap != thermalCap) update()
     }
 
-    private fun readThermalStatus(): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return PowerManager.THERMAL_STATUS_NONE
-        return runCatching { powerManager?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
-            .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-    }
-
     private fun update() {
         val context = context ?: return
         val now = SystemClock.uptimeMillis()
@@ -237,13 +231,14 @@ object BatterySaver {
         val idleEnabled = TouchSettings.batterySaver(context)
         val thermalEnabled = TouchSettings.thermalProtection(context)
         val idleAfterMs = TouchSettings.idleSeconds(context) * 1000L
+        val heat = if (thermalEnabled) HeatReader.phone.read(powerManager) else null
         val nextThermal = if (thermalEnabled) {
-            thermalTracker.update(thermalCapForStatus(readThermalStatus()), now)
+            thermalTracker.update(thermalCapForStatus(heat?.status ?: PowerManager.THERMAL_STATUS_NONE), now)
         } else {
             thermalTracker.reset()
         }
         if (nextThermal != thermalCap) {
-            Timber.i("BatterySaver thermal cap: %d -> %d fps", thermalCap, nextThermal)
+            Timber.i("BatterySaver thermal cap: %d -> %d fps, heat %s", thermalCap, nextThermal, heat ?: "not read")
             thermalCap = nextThermal
         }
         val next = combinedCap(idleEnabled, visible, now - inputAt, idleAfterMs, loading, thermalEnabled, nextThermal)

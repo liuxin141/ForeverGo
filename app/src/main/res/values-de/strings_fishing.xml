@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">Angeln</string>
+    <string name="fw_fishing_mode_tip">Fügt dem Schnellmenü und dem Zahnradmenü eine Taste hinzu: hochkant spielen, mit Angeln auf der Haupttaste</string>
+    <string name="fw_fishing_mode_refused">Das Spiel ließ sich nicht hochkant drehen</string>
+    <string name="fw_fishing_warning">Das verstößt möglicherweise gegen die Bedingungen von Blizzard. Wir sind nicht sicher. Du nutzt es auf eigene Gefahr.</string>
+    <string name="fw_fishing_ask">Angelmodus einschalten?</string>
+    <string name="fw_fishing_understand">Ich verstehe das Risiko und übernehme die Verantwortung</string>
+    <string name="fw_fishing_turn_on">Einschalten</string>
+    <string name="fw_fishing_start">Spiel im Angelmodus starten</string>
+    <string name="fw_fishing_bite">Bei Biss vibrieren</string>
+</resources>

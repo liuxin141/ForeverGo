@@ -200,6 +200,31 @@ near(-b.points[1][4] * b.scale, ns.Screen() - ns.Cutout() - (b.w + 53) * b.scale
 near(-b.points[1][5] * b.scale, select(2, ns.Screen()) - 219 * b.scale, "and below a small bag")
 ns.char.bagPos, ns.BagSlotsSize = nil, nil
 
+-- Upright (the fishing mode) a window is as wide as the screen: the bags are under it, whole on the screen, however tall it is.
+do
+	local wasFishing, wasScreen, bottom = ns.Fishing, ns.Screen, 420
+	local W, H = 560, 1210
+	ns.FISHING_DP = { controls = bottom / ns.Dp(1) }
+	ns.Fishing, ns.Screen = function() return true end, function() return W, H end
+	for _, slots in ipairs({ 0, 53 }) do
+		ns.BagSlotsSize = function() return slots, 219 end
+		for _, down in ipairs({ false, 300, 440, 790 }) do
+			ns.PanelBottom = function() return down or nil end
+			b = bag()
+			ns.SetPanelRight(down and 540 or nil)
+			hook()
+			local point, s = b.points[1], b.scale
+			local top, right = -point[5] * s, W + point[4] * s
+			local label = "upright, window down to " .. tostring(down)
+			near(top, down and math.min(down + ns.Dp(10), H - bottom - math.max(b.h, 219) * s) or ns.Dp(10), label)
+			assert(right <= W and right - (b.w + slots) * s >= -0.01, label .. ": cut off at the left")
+			assert(top + math.max(b.h, 219) * s <= H - bottom + 0.01, label .. ": over the controls")
+			assert(b.w * s > W * 0.6, label .. ": too small")
+		end
+	end
+	ns.Fishing, ns.Screen, ns.PanelBottom, ns.BagSlotsSize, ns.FISHING_DP = wasFishing, wasScreen, nil, nil, nil
+end
+
 -- bagScale multiplies the 40 dp slot cap but never exceeds it.
 ns.SetPanelRight(nil)
 for i = 2, #shown do shown[i] = nil end

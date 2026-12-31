@@ -295,7 +295,7 @@ FramegenView VulkanRendererContext::planFramegenView() {
         : filterMode != 0 ? "filter"
         : activeEffectId != 0 || activeEffectMask != 0 ? "effect"
         : activeBrightness != 0.0f || activeContrast != 0.0f || activeGamma != 1.0f ? "colour" : "";
-    const FramegenView view = framegenView(scene, swapchainExt.width, swapchainExt.height, !*framegenWhy);
+    const FramegenView view = framegenView(scene, swapchainFullExt.width, swapchainFullExt.height, !*framegenWhy);
     if (!*framegenWhy && !view.reduced) framegenWhy = "game size";
     return view;
 }
@@ -445,7 +445,8 @@ void VulkanRendererContext::setFrameGeneration(const FramegenSettings& settings)
         framegenWanted = settings;
         framegenChanged = true;
     }
-    needsRender.store(true);
+    configDirty.store(true, std::memory_order_release);
+    needsRender.store(true, std::memory_order_release);
     dirtyCV.notify_one();
 }
 

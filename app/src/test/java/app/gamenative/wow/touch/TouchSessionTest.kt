@@ -11,10 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TouchSessionTest {
-    private fun beacon(session: Boolean, typing: Boolean = false, reload: Boolean = false, edit: Boolean = false, hub: Boolean = false) =
+    private fun beacon(session: Boolean, typing: Boolean = false, reload: Boolean = false, edit: Boolean = false, hub: Boolean = false, padUi: Boolean = false) =
         BeaconState(
             (if (session) 1 else 0) or (if (typing) 1 shl 3 else 0) or (if (edit) 1 shl 4 else 0) or (if (hub) 1 shl 20 else 0) or
-                (if (reload) 1 shl 24 else 0),
+                (if (reload) 1 shl 24 else 0) or (if (padUi) 1 shl 5 else 0),
         )
 
     private fun reducer() = SessionReducer(0).also { it.onPads(0, 0) }
@@ -184,6 +184,51 @@ class TouchSessionTest {
         assertEquals(Control.SESSION_DESKTOP, r.tick(1600, beacon(true)).send)
     }
 
+    /** Neither is the touch session, so the beacon alone does not tell that the key was lost. */
+    @Test fun controllerAndDesktopChosenInALoadingScreenAreSentAgain() {
+        for ((first, last) in listOf(UiMode.PAD to UiMode.DESKTOP, UiMode.DESKTOP to UiMode.PAD, UiMode.DESKTOP to UiMode.VIRTUAL_PAD)) {
+            val r = reducer()
+            val key = if (last == UiMode.DESKTOP) Control.SESSION_DESKTOP else Control.SESSION_PAD
+            r.onUiMode(first, 1000)
+            r.tick(1200, beacon(false))
+            r.tick(3000, null)
+            assertEquals(key, r.onUiMode(last, 4000).send)
+            r.tick(4200, null)
+            r.tick(6000, null)
+            assertNull("not into an edit box", r.tick(8000, beacon(false, typing = true, padUi = first != UiMode.DESKTOP)).send)
+            assertEquals("$first to $last", key, r.tick(8200, beacon(false, padUi = first != UiMode.DESKTOP)).send)
+            r.tick(9000, null)
+            for (now in 12000L..30000L step 200) assertNull("once", r.tick(now, beacon(false, padUi = first != UiMode.DESKTOP)).send)
+        }
+    }
+
+    @Test fun aSwitchThatArrivedIsNotSentAgain() {
+        val r = reducer()
+        r.onUiMode(UiMode.PAD, 1000)
+        assertNull(r.tick(1200, beacon(false)).send)
+        r.tick(3000, null)
+        assertNull(r.tick(9000, beacon(false, padUi = true)).send)
+        r.onUiMode(UiMode.TOUCH, 20000)
+        r.tick(21000, null)
+        assertNull(r.tick(29000, beacon(true, padUi = true)).send)
+    }
+
+    /** With a connected controller Auto has the same way back: the lost key shows in the beacon and is sent at once. */
+    @Test fun touchChosenInALoadingScreenIsSentAgain() {
+        val r = reducer()
+        r.onPads(1, 1000)
+        assertEquals(Control.SESSION_PAD, r.tick(1600, beacon(true)).send)
+        r.tick(4000, null)
+        r.onUiMode(UiMode.TOUCH, 5000)
+        r.tick(9900, null)
+        r.tick(10000, null)
+        assertEquals(Control.SESSION_TOUCH, r.tick(12000, beacon(false, padUi = true)).send)
+        assertNull(r.tick(12200, beacon(true)).send)
+        assertEquals("then the one reload the addon asks for", Control.RELOAD, r.tick(12400, beacon(true, reload = true)).send)
+        r.onUiMode(UiMode.AUTO, 30000)
+        assertEquals(SessionMode.PAD, r.mode)
+    }
+
     @Test fun controlVisibilityPerMode() {
         val b = BeaconState(0)
         listOf("stick", "key:JUMP", "latch", "mic").forEach { assertTrue(WowTouchLayer.shown(it, SessionMode.TOUCH, b, padVoice = false)) }
@@ -192,6 +237,12 @@ class TouchSessionTest {
         }
         assertTrue(WowTouchLayer.shown("mic", SessionMode.PAD, b, padVoice = true))
         assertFalse(WowTouchLayer.shown("mic", SessionMode.PAD, b, padVoice = false))
+        // Upright windows end above the controls, so those stay. The voice button is part of the chat.
+        val window = BeaconState(1 shl 1)
+        listOf("stick", "key:JUMP", "key:CHAT", "latch").forEach { assertTrue("$it while fishing", WowTouchLayer.shown(it, SessionMode.TOUCH, window, padVoice = true, fishing = true)) }
+        assertFalse(WowTouchLayer.shown("mic", SessionMode.TOUCH, b, padVoice = true, fishing = true))
+        assertTrue(WowTouchLayer.shown("mic", SessionMode.TOUCH, b, padVoice = true, fishing = true, chat = true))
+        assertFalse(WowTouchLayer.shown("stick", SessionMode.TOUCH, window, padVoice = true))
         assertTrue(WowTouchLayer.shown("mic", SessionMode.DESKTOP, b, padVoice = false))
         assertFalse(WowTouchLayer.shown("mic", SessionMode.DESKTOP, BeaconState(1 shl 1), padVoice = true))
         assertFalse(WowTouchLayer.shown("mic", SessionMode.TOUCH, null, padVoice = true))
@@ -293,7 +344,7 @@ class TouchSessionTest {
     @Test fun controlKeysMatchControlLua() {
         val lua = listOf("src/main", "app/src/main").map { java.io.File(it, "assets/wow/addons/ForeverGo/Control.lua") }.first { it.isFile }.readText()
         val names = mapOf(';' to "SEMICOLON", '\'' to "APOSTROPHE", ',' to "COMMA", '.' to "PERIOD", '/' to "SLASH", '[' to "BRACKET_LEFT", ']' to "BRACKET_RIGHT", '\\' to "BACKSLASH", '=' to "EQUAL", '-' to "MINUS", '`' to "GRAVE")
-        val keys = Regex("""(\w+) = "CTRL-SHIFT-(\\\\|.)"""").findAll(lua).associate { it.groupValues[1] to "KEY_" + names.getValue(it.groupValues[2].last()) }
+        val keys = Regex("""(\w+) = "CTRL-SHIFT-(\\\\|F\d+|.)"""").findAll(lua).associate { it.groupValues[1] to "KEY_" + it.groupValues[2].let { key -> key.takeIf { it.length > 1 && it[0] == 'F' } ?: names.getValue(key.last()) } }
         assertEquals(keys, Control.entries.associate { it.name to it.key.name })
     }
 

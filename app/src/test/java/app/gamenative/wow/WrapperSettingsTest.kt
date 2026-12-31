@@ -48,6 +48,16 @@ class WrapperSettingsTest {
     }
 
     @Test
+    fun onlyDevBuildsHaveTheNewGameNativeWrapper() {
+        val all = GraphicsWrapper.entries
+        assertEquals(all, GraphicsWrapper.choices(dev = true))
+        assertEquals(listOf(GraphicsWrapper.AUTO, GraphicsWrapper.STANDARD, GraphicsWrapper.GAMENATIVE), GraphicsWrapper.choices(dev = false))
+        all.forEach { assertEquals(it, WrapperSettings.decode(it.name, dev = true)) }
+        assertEquals(GraphicsWrapper.AUTO, WrapperSettings.decode(GraphicsWrapper.GAMENATIVE_NEXT.name, dev = false))
+        listOf(true, false).forEach { assertEquals(GraphicsWrapper.AUTO, WrapperSettings.decode(null, it)) }
+    }
+
+    @Test
     fun cancellingAnImportedMaliDriverPreservesSystem() {
         assertTrue(WrapperSettings.chooseDriver(context, mali, GraphicsDrivers.SYSTEM))
         assertFalse(WrapperSettings.chooseDriver(context, mali, "Custom Mali"))

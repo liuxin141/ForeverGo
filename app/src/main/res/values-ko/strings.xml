@@ -239,6 +239,7 @@
     <string name="fw_account">계정</string>
     <string name="fw_account_name">계정 이름</string>
     <string name="fw_add_addon">애드온 추가</string>
+    <string name="fw_reload">새로고침</string>
     <string name="fw_add_addon_explanation">GitHub 저장소 링크를 붙여넣거나, 이 기기에 있는 CurseForge 또는 GitHub 애드온의 .zip 파일을 선택하세요.</string>
     <string name="fw_add_an_addon">애드온 추가</string>
     <string name="fw_addon_accept">수락</string>
@@ -255,15 +256,15 @@
     <string name="fw_addon_job_downloading">%1$s MB 다운로드 중</string>
     <string name="fw_addon_job_downloading_of">%1$s / %2$s MB 다운로드 중</string>
     <string name="fw_addon_job_failed">실패</string>
+    <string name="fw_addon_updated">업데이트됨</string>
+    <string name="fw_addon_auto_update">애드온 자동 업데이트</string>
+    <string name="fw_addon_auto_update_tip">ForeverGo를 열 때</string>
+    <string name="fw_addon_favorite">즐겨찾기</string>
+    <string name="fw_addon_discontinued">개발 중단</string>
     <string name="fw_addon_job_failed_because">마지막 시도 실패: %1$s</string>
     <string name="fw_addon_job_percent">%1$d%%</string>
     <string name="fw_addon_job_queued">대기 중</string>
     <string name="fw_addon_job_unpacking">압축 푸는 중</string>
-    <string name="fw_addon_jobs_failed">%1$d개 실패 (%2$s)</string>
-    <string name="fw_addon_jobs_installed">%1$d개 설치됨</string>
-    <string name="fw_addon_jobs_installing">애드온 설치 중 · %1$d / %2$d 완료</string>
-    <string name="fw_addon_jobs_updated">%1$d개 업데이트됨</string>
-    <string name="fw_addon_jobs_updating">애드온 업데이트 중 · %1$d / %2$d 완료</string>
     <string name="fw_addon_linking">%1$s 연결 중</string>
     <string name="fw_addon_not_linked">연결되지 않음</string>
     <string name="fw_addon_downloads">다운로드 %1$s회</string>
@@ -274,7 +275,6 @@
     <string name="fw_addon_sites_unreachable">애드온 사이트에 연결할 수 없습니다. 연결 상태를 확인하세요.</string>
     <string name="fw_addon_curseforge_unavailable">지금은 CurseForge 검색을 사용할 수 없습니다. + 버튼으로 GitHub 링크에서 애드온을 추가할 수는 있습니다.</string>
     <string name="fw_addon_suggestion">%2$s의 %1$s에 연결하시겠습니까? (CurseForge)</string>
-    <string name="fw_addon_updating">%1$s 업데이트 중</string>
     <string name="fw_addon_version_unknown">게임 버전이 표시되어 있지 않습니다. %1$s에서는 작동하지 않을 수 있습니다.</string>
     <string name="fw_addon_version_unknown_forever">게임 버전이 표시되어 있지 않습니다. Forever에서는 작동하지 않을 수 있습니다.</string>
     <string name="fw_addons">애드온</string>
@@ -323,6 +323,8 @@
     <string name="fw_browser_login_insecure">로그인 페이지의 보안 연결을 확인할 수 없습니다.</string>
     <string name="fw_browser_login_launching">Battle.net 세션으로 WoW 시작 중…</string>
     <string name="fw_browser_login_load_failed">로그인 페이지를 불러올 수 없습니다. 연결 상태를 확인하고 다시 시도하세요.</string>
+    <string name="fw_browser_login_code_app">Battle.net 앱의 코드를 사용하나요? 먼저 그 앱을 열고 로그인될 때까지 기다리세요.</string>
+    <string name="fw_browser_login_sent_back">Battle.net에서 이전 단계로 되돌렸습니다. 비밀번호를 다시 입력하고 새 코드를 사용하거나 SMS를 선택하세요.</string>
     <string name="fw_browser_login_no_build">브라우저 로그인을 위해 설치된 게임 빌드를 읽을 수 없습니다.</string>
     <string name="fw_browser_login_no_drive">브라우저 로그인을 위한 게임 드라이브를 찾을 수 없습니다.</string>
     <string name="fw_browser_login_page_failed">Battle.net이 이 로그인 페이지를 완료하지 못했습니다. 나중에 다시 시도하세요.</string>
@@ -787,7 +789,7 @@
     <string name="fw_tuning_shader_hud_detail">DXVK가 셰이더를 컴파일하는 동안 게임 내에 안내를 표시합니다.</string>
     <string name="fw_about_made_by">ForeverGo는 HouseLegend가 제작했습니다</string>
     <string name="fw_about_built_on">기반 프로젝트</string>
-    <string name="fw_about_built_on_note">ForeverGo는 모두 GPL-3.0인 이 오픈소스 프로젝트들을 바탕으로 만들어졌습니다. 이를 만들어 주신 모든 분들께 감사드립니다.</string>
+    <string name="fw_about_built_on_note">ForeverGo는 이 오픈소스 프로젝트들을 바탕으로 만들어졌습니다. 이를 만들어 주신 모든 분들께 감사드립니다.</string>
     <string name="fw_more_turnip">더 많은 Turnip 버전</string>
     <string name="fw_turnip_note">이 GPU 프로필용 실험적 다운로드입니다. 다음 실행에서 사용해 보려면 위에서 설치된 드라이버를 선택하세요. 되돌리려면 자동을 사용하세요.</string>
     <string name="fw_turnip_confirm">GitHub의 %2$s에서 %1$s을(를) 다운로드하시겠습니까? 타사 그래픽 코드가 추가됩니다. ForeverGo는 설치 전에 파일을 검사합니다. 선택 시 멈춤이나 렌더링 오류가 발생할 수 있습니다. 현재 선택된 드라이버는 유지됩니다.</string>

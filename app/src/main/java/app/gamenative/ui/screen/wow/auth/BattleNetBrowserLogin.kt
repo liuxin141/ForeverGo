@@ -1,9 +1,11 @@
 package app.gamenative.ui.screen.wow.auth
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.gamenative.PluviaApp
 import app.gamenative.R
@@ -12,6 +14,7 @@ import app.gamenative.ui.screen.wow.BattleNetSignIn
 import app.gamenative.ui.screen.wow.configPortal
 import app.gamenative.ui.screen.wow.installLocale
 import app.gamenative.ui.screen.wow.installPortal
+import app.gamenative.wow.debug.DebugTimeline
 import app.gamenative.wow.product.BuildInfo
 import app.gamenative.wow.product.GameAccounts
 import app.gamenative.wow.product.WowProduct
@@ -260,6 +263,24 @@ internal object BattleNetBrowserLogin {
         active?.let { diag(it, message) }
     }
 
+    /** A step only worth its line while Debug Log is on. The same rule as [note]: never a URL or a value. */
+    fun detail(message: String) {
+        if (DebugTimeline.on) note("detail: $message")
+    }
+
+    /** The player left the app during sign-in, or came back. Kept with the attempt, which outlives a rebuilt screen. */
+    fun appVisible(visible: Boolean) {
+        val attempt = active ?: return
+        val leftAt = attempt.leftAt
+        if (!visible) {
+            attempt.leftAt = SystemClock.elapsedRealtime()
+            detail("the app was left")
+        } else if (leftAt > 0) {
+            attempt.leftAt = 0
+            detail("the app was opened again after ${(SystemClock.elapsedRealtime() - leftAt) / 1000} s")
+        }
+    }
+
     @Synchronized
     fun cancel(preserveFailure: Boolean = false) {
         active?.let { attempt ->
@@ -337,6 +358,7 @@ internal object BattleNetBrowserLogin {
         @Volatile var cancelled = false
         var job: Job? = null
         var watchdog: Job? = null
+        var leftAt = 0L // Main thread only.
         fun close() {
             runCatching { client.getAndSet(null)?.close() }
             runCatching { bridge.close() }
@@ -351,6 +373,10 @@ internal object BattleNetBrowserLogin {
 @Composable
 internal fun BattleNetBrowserLoginHost() {
     val state by BattleNetBrowserLogin.ui.collectAsStateWithLifecycle()
+    LifecycleStartEffect(Unit) {
+        BattleNetBrowserLogin.appVisible(true)
+        onStopOrDispose { BattleNetBrowserLogin.appVisible(false) }
+    }
     when (val current = state) {
         BattleNetBrowserLogin.Ui.Idle, is BattleNetBrowserLogin.Ui.Waiting -> Unit
         is BattleNetBrowserLogin.Ui.Browser -> BattleNetWebDialog(

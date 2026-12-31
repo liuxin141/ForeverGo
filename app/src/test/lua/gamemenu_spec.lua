@@ -163,6 +163,7 @@ end
 -- The addon -------------------------------------------------------------------------------------------------------------------
 local layout = {}
 local ns = {
+	Fishing = function() return false end,
 	app = { keysStamp = 0, keys = {} }, char = { quick = { n = 0, slotless = 1 }, layout = layout }, db = {}, Secure = frame("Secure", UIParent, "SecureHandlerStateTemplate"),
 	Dp = function(v) return v end, Screen = function() return 800, 400 end, Cutout = function() return 0 end, On = function() return true end, Dirty = function() end,
 	Print = function(m) printed[#printed + 1] = m end, Session = function() return true end, Elements = function() return {} end,
@@ -174,7 +175,7 @@ local ns = {
 	Slotless = {
 		Make = function(name, parent) local b = CreateFrame("Button", name, parent, "SecureActionButtonTemplate") b.icon = frame() return b end,
 		Set = function(b, e) b.attrs.type, b.attrs.macro = e and e.kind, e and e.id return true end,
-		Clear = function(b) b.attrs.type = nil end, HoldTip = function() end, Castable = function(id) return id end,
+		Clear = function(b) b.attrs.type = nil end, HoldTip = function() end, TellGone = function() end, Castable = function(id) return id end,
 		Macro = function(e) return e.macro or e.id end, BarsLoaded = function() return true end,
 		Release = function(b) b:RegisterForClicks("LeftButtonUp") b:SetAttribute("useOnKeyDown", false) end,
 	},

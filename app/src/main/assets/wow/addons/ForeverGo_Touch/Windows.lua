@@ -17,8 +17,9 @@ if not (ns and ns.app) then return end
 
 -- POLL 0: every frame. OnUpdate runs before the frame is drawn, so a window Blizzard showed this frame is docked before it is
 -- ever seen in its stock place (at 0.1 s it showed there for several frames, then jumped).
-local POPUP_SCALE, CLOSE_SCALE, CLOSE_DP, FLOOR_SCALE, POLL, SCAN, MAP_EDGE = 1.3, 1.5, 44, 0.75, 0, 0.5, 0.05
+local POPUP_SCALE, CLOSE_SCALE, CLOSE_DP, FLOOR_SCALE, POLL, SCAN, MAP_EDGE = 1.3, 1.5, 44, 0.75, 0, 1.0, 0.05
 local SHEET_ALPHA, DIM_ALPHA = 0.25, 0.45
+ns.SHEET_ALPHA = SHEET_ALPHA
 -- A loot list is short: scale it so one row is a touch-sized LOOT_ROW_DP tall instead of filling the sheet. The fallback is the stock row height.
 local LOOT_ROW_DP, LOOT_ROW_FALLBACK = 46, 41
 -- dp. Keys that start within KEYS_NEAR_DP of a window's left edge are on it; KEYS_GAP_DP is the ring around them the app keeps for
@@ -67,7 +68,7 @@ end
 
 local info, rights, pending, known = {}, {}, {}, {}
 local closes = setmetatable({}, { __mode = "k" })
-local current, dim, loggedIn, refresh
+local current, dim, loggedIn, refresh, panelDown
 
 local function safe(fn, ...)
 	local ok, err = pcall(fn, ...)
@@ -342,7 +343,7 @@ ns.LeftInset = leftInset
 
 -- Phone grid, UIParent units. T and B are the 10 dp sheet insets.
 local function sheetInsets()
-	return leftInset(), ns.Dp(10), ns.Dp(10)
+	return leftInset(), ns.Dp(10) + ns.CutoutTop(), ns.SheetBottom()
 end
 
 -- The player's share (Window scale) of fit, the largest scale that fits; never above it, whatever was saved. Also the share that came
@@ -357,6 +358,9 @@ end
 -- Right edge talents must stay left of: the minimap and the wheel (on the grid the default one), whichever is further left, minus 8 dp.
 local function talentLimit(W)
 	local limit = W - ns.Grid().R
+	-- Upright the minimap and the wheel are above and below it: it would end up a third of the screen wide.
+	if ns.Fishing() then return limit end
+
 	local wheel = ns.Wheel
 	local reach = wheel and wheel.Reach and wheel.GEO and wheel.Reach(wheel.GEO)
 	if ns.GridSpot and ns.GridSpot("wheel") then reach = ns.WHEEL_REACH_DP end
@@ -411,8 +415,8 @@ local function dockPanel(name)
 	local W, H = ns.Screen()
 	local left, top, bottom = sheetInsets()
 	local union = unionWidth(name, w)
-	-- Height fills the sheet. The union (a side panel included) stays within 60% of the width, never under the floor.
-	local s = math.max(FLOOR_SCALE, math.min((H - top - bottom) / unionHeight(name, h), 0.6 * W / union))
+	-- Height fills the sheet. The union (a side panel included) stays within 60% of the width (upright all of it), never under the floor.
+	local s = math.max(FLOOR_SCALE, math.min((H - top - bottom) / unionHeight(name, h), (ns.Fishing() and 1 or 0.6) * W / union))
 	-- The window, its open letter and its open popup have to end on the screen, even if that takes them under the floor.
 	s = math.min(s, (W - left) / math.max(union, letterWidth(name) or 0, popupWidth(name) or 0))
 	-- Same top-left dock: a short list there stays above the move stick zone (bottom-left 42% of the height). Its rows are sized for
@@ -484,6 +488,19 @@ local function apply(name, force)
 			frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 		end
 	end
+end
+
+-- The lowest edge of the open windows, down from the top of the screen in UIParent units, or nil. Bags.lua puts the bags under it upright.
+function ns.PanelBottom()
+	local _, H = ns.Screen()
+	local down
+	for name in pairs(rights) do
+		local frame = info[name].frame
+		local bottom = frame:IsShown() and num(frame:GetBottom())
+		if bottom then down = math.max(down or 0, H - bottom * frame:GetScale()) end
+	end
+
+	return down
 end
 
 local function bagsShown() return #ns.BagsShown() > 0 end
@@ -574,6 +591,12 @@ function refresh()
 		end
 	end
 	ns.SetPanelRight(right)
+	-- Upright most windows end at the same right edge, so that alone does not tell the bags to move.
+	local down = ns.Fishing() and ns.PanelBottom() or nil
+	if down ~= panelDown then
+		panelDown = down
+		if ns.LayoutBags then ns.LayoutBags() end
+	end
 	updateDim(right)
 	syncSheet(right or (ns.On("bags") and bagsShown()))
 end
@@ -627,18 +650,42 @@ local function register(name, kind)
 	known[frame] = true
 end
 
--- What the poller compares: shown, size, the edges of attached side panels and bottom tabs, and an open letter or popup (secret
--- numbers read as unknown).
-local function signature(name)
-	local frame = info[name].frame
-	if not frame:IsShown() then return "" end
+-- What the poller compares, without making a string while nothing changes. Side panels, bottom tabs, open letters and popups are
+-- walked every frame too: at 10 Hz one that opens beside its window was drawn in the wrong place first. A closed window costs nothing.
+local function checkWindow(name)
+	local entry = info[name]
+	local frame = entry.frame
+	local prev = entry.state
+	if not frame:IsShown() then
+		if not prev then return false, false end
+		entry.state = nil
+		return true, false
+	end
 
-	local beside = name == BESIDE_BAGS and ns.bagsLeft
+	local beside = name == BESIDE_BAGS and ns.bagsLeft or false
+	local gear = ns.gearOpen or false
+	local map = isMap(name) or false
 	local w, h = num(frame:GetWidth()), num(frame:GetHeight())
 	local _, _, _, x, y = frame:GetPoint(1)
 	x, y = num(x), num(y)
-	-- The anchor too: Blizzard re-places a panel when another one opens, and that must re-dock it.
-	return ("%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s"):format(tostring(beside), tostring(ns.gearOpen), tostring(isMap(name)), tostring(w), tostring(h), tostring(w and unionWidth(name, w)), tostring(h and unionHeight(name, h)), tostring(letterWidth(name)), tostring(popupWidth(name)), tostring(x and math.floor(x + 0.5)), tostring(y and math.floor(y + 0.5)), tostring(frame:GetScale()))
+	local xi = x and math.floor(x + 0.5)
+	local yi = y and math.floor(y + 0.5)
+	local scale = num(frame:GetScale())
+
+	local wasOpen = prev ~= nil
+	local baseChanged = not prev or prev.beside ~= beside or prev.gear ~= gear or prev.map ~= map
+		or prev.w ~= w or prev.h ~= h or prev.x ~= xi or prev.y ~= yi or prev.scale ~= scale
+
+	local uw = w and unionWidth(name, w)
+	local uh = h and unionHeight(name, h)
+	local lw = letterWidth(name)
+	local pw = popupWidth(name)
+	if not baseChanged and prev.uw == uw and prev.uh == uh and prev.lw == lw and prev.pw == pw then return false, true end
+
+	if not prev then prev = {}; entry.state = prev end
+	prev.beside, prev.gear, prev.map, prev.w, prev.h, prev.x, prev.y, prev.scale = beside, gear, map, w, h, xi, yi, scale
+	prev.uw, prev.uh, prev.lw, prev.pw = uw, uh, lw, pw
+	return true, true, wasOpen
 end
 
 local function scan()
@@ -661,10 +708,11 @@ local SHORTCUTS = {
 }
 
 -- Show, hide, resize and side panels are read every POLL seconds instead of hooked (see the header).
-local seen, bagsOpen, gameOpen, elapsed, scanElapsed = {}, false, false, 0, 0
+local bagsOpen, gameOpen, elapsed, scanElapsed = false, false, 0, 0
 local poller = CreateFrame("Frame")
 poller:SetScript("OnUpdate", function(_, dt)
-	scanElapsed, elapsed = scanElapsed + dt, elapsed + dt
+	local step = dt or 0
+	scanElapsed, elapsed = scanElapsed + step, elapsed + step
 	if scanElapsed >= SCAN and loggedIn then
 		scanElapsed = 0
 		safe(scanCloses)
@@ -674,15 +722,14 @@ poller:SetScript("OnUpdate", function(_, dt)
 	elapsed = 0
 	local changed = false
 	for name in pairs(info) do
-		local now = signature(name)
-		if now ~= (seen[name] or "") then
-			local wasOpen, isOpen = (seen[name] or "") ~= "", now ~= ""
+		local diff, isOpen, wasOpen = checkWindow(name)
+		if diff then
 			if isOpen and not wasOpen then current = name end
 			if not isOpen then info[name].noted = nil end
 			if info[name].kind == "panel" and wasOpen ~= isOpen and (isOpen or SHORTCUTS[name]) then closeHudMenu() end
 			changed = true
 			safe(apply, name)
-			seen[name] = signature(name)
+			checkWindow(name)
 		end
 	end
 	local bags = not not bagsShown()
@@ -695,7 +742,7 @@ poller:SetScript("OnUpdate", function(_, dt)
 	if not changed then return end
 
 	safe(refresh)
-	-- A window just opened or moved: its close button grows now, not at the next half-second scan.
+	-- A window just opened or moved: its close button grows now, not at the next scan.
 	if loggedIn then safe(scanCloses) end
 end)
 

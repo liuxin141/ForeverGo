@@ -57,6 +57,7 @@ class PluviaApp : Application() {
         if (BuildConfig.DEV) Timber.plant(app.gamenative.wow.debug.DevLog.ErrorTree())
 
         PrefManager.init(this)
+        app.gamenative.utils.GameBooster.onAppStart(this)
     }
 
     companion object {

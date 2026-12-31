@@ -15,6 +15,8 @@
     <string name="fw_qm_stats">Stats</string>
     <string name="fw_qm_voice">Voice</string>
     <string name="fw_qm_idle_saver">Idle saver</string>
+    <string name="fw_fishing_mode">Fishing mode</string>
+    <string name="fw_fishing_mode_refused">The game couldn\'t turn upright</string>
 
     <string name="fw_qm_fps_limit">FPS limit</string>
     <string name="fw_qm_fps_tune">Set an exact FPS limit</string>

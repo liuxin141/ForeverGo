@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">사본 삭제 중…</string>
     <string name="fw_storage_delete_failed">사본을 삭제할 수 없습니다: %1$s</string>
     <string name="fw_storage_needs_access">공유 저장소로 또는 공유 저장소에서 복사하려면 \"모든 파일 액세스\" 권한이 필요합니다. 게임이 앱 저장소로 가는 경우에는 나중에 다시 꺼도 됩니다.</string>
+    <string name="fw_drive_needs_restart">이 USB 드라이브는 ForeverGo를 다시 시작해야 사용할 수 있습니다.</string>
+    <string name="fw_restart_app">ForeverGo 다시 시작</string>
     <string name="fw_storage_blocked_game">먼저 게임을 종료하세요.</string>
     <string name="fw_storage_blocked_download">먼저 다운로드를 완료하거나 취소하세요.</string>
     <string name="fw_storage_blocked_busy">ForeverGo가 작업을 마칠 때까지 기다리세요.</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">직접 추가함</string>
     <string name="fw_driver_note_newer">더 새 버전</string>
     <string name="fw_driver_note_newest">최신</string>
+    <string name="fw_driver_note_untested">아직 테스트되지 않음</string>
     <string name="fw_wrapper_tip">게임과 드라이버를 연결</string>
     <string name="fw_fine_tuning">세부 조정</string>
     <string name="fw_fine_tuning_changed">%1$d개 변경</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">도움말 보기</string>
     <string name="fw_set_next_play">다음 플레이부터 적용</string>
     <string name="fw_set_play_with">조작 방식</string>
+    <string name="fw_set_extra_modes">추가 모드</string>
     <string name="fw_set_play_with_tip">자동은 컨트롤러 연결 시 전환</string>
     <string name="fw_set_touch_controls_tip">스틱, 버튼, 크기</string>
     <string name="fw_set_touch_ui">터치하기 편한 게임 창과 HUD</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">GitHub 열기</string>
     <string name="fw_set_credits">제작진 및 라이선스</string>
     <string name="fw_set_credits_tip">ForeverGo의 바탕이 된 프로젝트</string>
+    <string name="fw_set_license_texts">라이선스 전문</string>
 </resources>

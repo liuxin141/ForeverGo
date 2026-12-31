@@ -21,7 +21,7 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
     private val held = mutableSetOf<XKeycode>()
     private var pendingRelease: Runnable? = null
     private var pendingPress: Runnable? = null
-    private val controlHeld = mutableSetOf<XKeycode>()
+    private val controlMods = mutableListOf<XKeycode>()
     private var controlRelease: Runnable? = null
     private val buttons = mutableSetOf<MouseButton>()
     private val latches = mutableMapOf<XKeycode, LatchMode>()
@@ -35,7 +35,7 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
         flushPending()
         val (mods, key) = chord
         InputRouting.log("tap ${(mods + key).joinToString("+") { it.name.removePrefix("KEY_") }}")
-        val pressed = mods.filter { held.add(it) }
+        val pressed = mods.filter(::holdFree)
         pressed.forEach { xServer.injectKeyPress(it) }
         // Chord keys are tracked in `held` while down so releaseAll can always find them.
         val press = Runnable { if (held.add(key)) xServer.injectKeyPress(key) }
@@ -55,6 +55,9 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
         }
     }
 
+    /** Whether [mod] is ours to press and let go: a real keyboard's key that is down stays the player's. */
+    private fun holdFree(mod: XKeycode) = !xServer.isKeyDown(mod) && held.add(mod)
+
     private fun flushPending() {
         val release = pendingRelease ?: return
         handler.removeCallbacks(release)
@@ -65,7 +68,8 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
 
     override fun keyDown(key: XKeycode) {
         if (!enabled) return
-        if (!held.add(key)) return
+        // Pressed by a control key at this moment: from now on the player's.
+        if (!held.add(key)) { controlMods.remove(key); return }
         xServer.injectKeyPress(key)
     }
 
@@ -110,11 +114,33 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
             return
         }
         if (x == 0f && y == 0f) stickDropLogged = false
+        // Quantize to 1/128 steps (~257 positions per axis, finer than stick pixel radius) so sub-pixel thumb tremor
+        // doesn't flood evshim -> winedevice -> wineserver with 120-240 Hz HID reports while holding a steady direction.
+        val qx = quantizeStick(x)
+        val qy = quantizeStick(y)
+        val returningToZero = qx == 0f && qy == 0f
+        val firstPush = lastStickX == 0f && lastStickY == 0f && !returningToZero
+        val atEdge = abs(qx) >= 1f || abs(qy) >= 1f
+        if (!returningToZero && !firstPush && !atEdge &&
+            abs(qx - lastStickX) < STICK_HYSTERESIS && abs(qy - lastStickY) < STICK_HYSTERESIS) {
+            return
+        }
         // GamepadState follows Android's axes, where down is positive.
-        if (!pad.updateThumbstick(false, x, -y)) return
+        if (!pad.updateThumbstick(false, qx, -qy)) return
+        lastStickX = qx
+        lastStickY = qy
         xServer.winHandler?.sendTouchStickState(pad)
     }
 
+    private fun quantizeStick(v: Float): Float = when {
+        v == 0f -> 0f
+        v >= 1f -> 1f
+        v <= -1f -> -1f
+        else -> kotlin.math.round(v * STICK_STEPS) / STICK_STEPS
+    }
+
+    private var lastStickX = 0f
+    private var lastStickY = 0f
     private var stickDropLogged = false
 
     override fun replugPad(reason: String) = xServer.winHandler?.replugTouchPad(reason) == true
@@ -127,15 +153,16 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
         InputRouting.log("control $control")
         if (BuildConfig.DEV) DevLog.session("control $control")
         controlRelease?.let { handler.removeCallbacks(it); it.run() }
-        val pressed = listOf(XKeycode.KEY_CTRL_L, XKeycode.KEY_SHIFT_L).filter { controlHeld.add(it) && held.add(it) }
+        listOf(XKeycode.KEY_CTRL_L, XKeycode.KEY_SHIFT_L).filterTo(controlMods, ::holdFree)
         val key = control.key
         // Modifiers first: a key pressed before Ctrl+Shift reaches the game as a plain key and the binding never fires.
-        pressed.forEach { xServer.injectKeyPress(it) }
-        if (controlHeld.add(key)) xServer.injectKeyPress(key)
+        controlMods.forEach { xServer.injectKeyPress(it) }
+        xServer.injectKeyPress(key)
         val release = Runnable {
             controlRelease = null
-            if (controlHeld.remove(key)) xServer.injectKeyRelease(key)
-            pressed.asReversed().forEach { if (controlHeld.remove(it) && held.remove(it)) xServer.injectKeyRelease(it) }
+            xServer.injectKeyRelease(key)
+            controlMods.asReversed().forEach { if (held.remove(it)) xServer.injectKeyRelease(it) }
+            controlMods.clear()
         }
         controlRelease = release
         handler.postDelayed(release, TouchSpec.TAP_HOLD_MS)
@@ -172,7 +199,7 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
         val (ix, iy) = fx.toInt() to fy.toInt()
         restX = fx - ix
         restY = fy - iy
-        xServer.injectPointerMoveDelta(ix, iy)
+        if (ix != 0 || iy != 0) xServer.injectPointerMoveDelta(ix, iy)
     }
 
     override fun button(button: MouseButton, down: Boolean) {
@@ -234,5 +261,9 @@ class XServerTouchSink(private val xServer: XServer, private val touchpadView: T
         if (hadLatch) onLatchChanged?.invoke()
     }
 
-    private companion object { const val CLICK_MS = 40L }
+    private companion object {
+        const val CLICK_MS = 40L
+        const val STICK_STEPS = 128f
+        const val STICK_HYSTERESIS = 1.5f / STICK_STEPS
+    }
 }

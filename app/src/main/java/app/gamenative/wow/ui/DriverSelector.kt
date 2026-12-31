@@ -20,11 +20,12 @@ import app.gamenative.ui.screen.wow.ADRENO_8XX_DRIVER
 import app.gamenative.ui.screen.wow.DEFAULT_DRIVER
 import app.gamenative.ui.screen.wow.GpuProfile
 import app.gamenative.wow.DriverKind
-import app.gamenative.wow.GAMENATIVE_WRAPPER
+import app.gamenative.wow.GAMENATIVE_NEXT_WRAPPER
 import app.gamenative.wow.GraphicsDrivers
 import app.gamenative.wow.GraphicsPlan
 import app.gamenative.wow.GraphicsWrapper
 import app.gamenative.wow.TurnipCatalog
+import app.gamenative.wow.isGameNativeWrapper
 import app.gamenative.wow.releaseDate
 import app.gamenative.wow.ui.components.FwButton
 import app.gamenative.wow.ui.components.FwButtonKind
@@ -47,8 +48,13 @@ internal fun driverCaution(gpu: GpuProfile): Int? = when (gpu) {
 }
 
 @Composable
-internal fun wrapperTitle(id: String): String =
-    stringResource(if (id.equals(GAMENATIVE_WRAPPER, true)) R.string.fw_wrapper_gamenative else R.string.fw_wrapper_standard)
+internal fun wrapperTitle(id: String): String = stringResource(
+    when {
+        id.equals(GAMENATIVE_NEXT_WRAPPER, true) -> R.string.fw_wrapper_gamenative_next
+        isGameNativeWrapper(id) -> R.string.fw_wrapper_gamenative
+        else -> R.string.fw_wrapper_standard
+    },
+)
 
 /** A readable name for the drivers the app knows. Anything else keeps its installed ID. */
 @Composable
@@ -77,6 +83,8 @@ internal fun driverNote(name: String): String = stringResource(
         "Turnip Gen8 V41" -> R.string.fw_driver_note_newest
         "Turnip v27.0.0-R1" -> R.string.fw_driver_note_newer
         "Turnip v27.0.0-R4" -> R.string.fw_driver_note_newest
+        TurnipCatalog.BANNERS_NAME -> R.string.fw_driver_note_newest
+        TurnipCatalog.BANNERS_845_NAME, TurnipCatalog.BANNERS_MSAA_NAME -> R.string.fw_driver_note_untested
         "Rutabaga-26.10.10" -> R.string.fw_selector_rutabaga_note
         else -> R.string.fw_driver_note_added
     },

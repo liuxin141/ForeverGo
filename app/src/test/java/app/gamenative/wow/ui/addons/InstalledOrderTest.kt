@@ -3,6 +3,7 @@ package app.gamenative.wow.ui.addons
 import android.app.Application
 import app.gamenative.wow.addons.AddonFlavor
 import app.gamenative.wow.addons.AddonListing
+import app.gamenative.wow.addons.InstalledAddon
 import app.gamenative.wow.addons.provider.RemoteAddon
 import app.gamenative.wow.product.GameVersion
 import java.io.File
@@ -29,6 +30,11 @@ class InstalledOrderTest {
         assertEquals(listOf("b", "d", "a", "c"), controller.listings.map { it.remote.name })
     }
 
+    @Test fun favoritesComeBeforeUpdates() {
+        controller.show(items + listing("e", favorite = true) + listing("f", update = true, favorite = true))
+        assertEquals(listOf("f", "e", "b", "d", "a", "c"), controller.listings.map { it.remote.name })
+    }
+
     @Test fun browseKeepsTheSitesOrder() {
         controller.switchMode(AddonsController.Mode.BROWSE)
         controller.show(items)
@@ -36,10 +42,10 @@ class InstalledOrderTest {
     }
 }
 
-private fun listing(name: String, update: Boolean = false) = AddonListing(
+private fun listing(name: String, update: Boolean = false, favorite: Boolean = false) = AddonListing(
     remote = RemoteAddon("test", name, name, "", "", null, 0, emptyMap(), null),
     bestFlavor = AddonFlavor.MAIN,
-    installed = null,
+    installed = InstalledAddon("test:$name", name, listOf(name), null, AddonFlavor.MAIN, null, 1, favorite = favorite),
     updateAvailable = update,
     sources = emptyList(),
 )

@@ -239,6 +239,7 @@
     <string name="fw_account">Compte</string>
     <string name="fw_account_name">Nom du compte</string>
     <string name="fw_add_addon">Ajouter un addon</string>
+    <string name="fw_reload">Recharger</string>
     <string name="fw_add_addon_explanation">Collez un lien de dépôt GitHub, ou choisissez le .zip d\'un addon CurseForge ou GitHub sur cet appareil.</string>
     <string name="fw_add_an_addon">Ajouter un addon</string>
     <string name="fw_addon_accept">Accepter</string>
@@ -255,15 +256,15 @@
     <string name="fw_addon_job_downloading">Téléchargement de %1$s Mo</string>
     <string name="fw_addon_job_downloading_of">Téléchargement de %1$s sur %2$s Mo</string>
     <string name="fw_addon_job_failed">Échec</string>
+    <string name="fw_addon_updated">Mis à jour</string>
+    <string name="fw_addon_auto_update">Mettre à jour les addons automatiquement</string>
+    <string name="fw_addon_auto_update_tip">À l’ouverture de ForeverGo</string>
+    <string name="fw_addon_favorite">Favori</string>
+    <string name="fw_addon_discontinued">Abandonné</string>
     <string name="fw_addon_job_failed_because">Dernière tentative échouée : %1$s</string>
     <string name="fw_addon_job_percent">%1$d%%</string>
     <string name="fw_addon_job_queued">En attente</string>
     <string name="fw_addon_job_unpacking">Décompression</string>
-    <string name="fw_addon_jobs_failed">%1$d en échec (%2$s)</string>
-    <string name="fw_addon_jobs_installed">%1$d installé(s)</string>
-    <string name="fw_addon_jobs_installing">Installation des addons · %1$d sur %2$d terminé(s)</string>
-    <string name="fw_addon_jobs_updated">%1$d mis à jour</string>
-    <string name="fw_addon_jobs_updating">Mise à jour des addons · %1$d sur %2$d terminé(s)</string>
     <string name="fw_addon_linking">Liaison de %1$s</string>
     <string name="fw_addon_not_linked">Non lié</string>
     <string name="fw_addon_downloads">%1$s téléchargements</string>
@@ -274,7 +275,6 @@
     <string name="fw_addon_sites_unreachable">Impossible de joindre les sites d\'addons. Vérifiez votre connexion.</string>
     <string name="fw_addon_curseforge_unavailable">La recherche CurseForge n\'est pas disponible pour le moment. Vous pouvez toujours ajouter un addon depuis un lien GitHub avec le bouton +.</string>
     <string name="fw_addon_suggestion">Lier à %1$s de %2$s (CurseForge) ?</string>
-    <string name="fw_addon_updating">Mise à jour de %1$s</string>
     <string name="fw_addon_version_unknown">Aucune version du jeu indiquée. Il peut ne pas fonctionner dans %1$s.</string>
     <string name="fw_addon_version_unknown_forever">Aucune version du jeu indiquée. Il peut ne pas fonctionner dans Forever.</string>
     <string name="fw_addons">Addons</string>
@@ -323,6 +323,8 @@
     <string name="fw_browser_login_insecure">La connexion sécurisée de la page de connexion n\'a pas pu être vérifiée.</string>
     <string name="fw_browser_login_launching">Démarrage de WoW avec la session Battle.net…</string>
     <string name="fw_browser_login_load_failed">La page de connexion n\'a pas pu se charger. Vérifiez votre connexion et réessayez.</string>
+    <string name="fw_browser_login_code_app">Vous utilisez un code de l\'application Battle.net ? Ouvrez d\'abord cette application et attendez qu\'elle soit connectée.</string>
+    <string name="fw_browser_login_sent_back">Battle.net vous a renvoyé en arrière. Saisissez à nouveau votre mot de passe et utilisez un nouveau code, ou choisissez le SMS.</string>
     <string name="fw_browser_login_no_build">Impossible de lire la version du jeu installée pour la connexion par navigateur.</string>
     <string name="fw_browser_login_no_drive">Impossible de localiser le lecteur du jeu pour la connexion par navigateur.</string>
     <string name="fw_browser_login_page_failed">Battle.net n\'a pas pu terminer cette page de connexion. Réessayez plus tard.</string>
@@ -787,7 +789,7 @@
     <string name="fw_tuning_shader_hud_detail">DXVK affiche une mention dans le jeu pendant la compilation des shaders.</string>
     <string name="fw_about_made_by">ForeverGo est créé par HouseLegend</string>
     <string name="fw_about_built_on">Basé sur</string>
-    <string name="fw_about_built_on_note">ForeverGo repose sur ces projets open source, tous sous licence GPL-3.0. Merci à toutes les personnes qui les ont bâtis.</string>
+    <string name="fw_about_built_on_note">ForeverGo repose sur ces projets open source. Merci à toutes les personnes qui les ont bâtis.</string>
     <string name="fw_more_turnip">Plus de versions de Turnip</string>
     <string name="fw_turnip_note">Téléchargements expérimentaux pour ce profil GPU. Sélectionnez un pilote installé ci-dessus pour l\'essayer au prochain lancement. Utilisez Automatique pour annuler le changement.</string>
     <string name="fw_turnip_confirm">Télécharger %1$s de %2$s sur GitHub ? Cela ajoute du code graphique tiers. ForeverGo vérifie le fichier avant de l\'installer. Une fois sélectionné, il peut provoquer des blocages ou des erreurs d\'affichage. Votre pilote actuel reste sélectionné.</string>

@@ -15,7 +15,7 @@ public class Keyboard {
     public static final short KEYS_COUNT = 248;
     public static final short MAX_KEYCODE = 255;
     public static final short MIN_KEYCODE = 8;
-    public final int[] keysyms = new int[KEYS_COUNT];
+    public final int[] keysyms = new int[KEYS_COUNT * KEYSYMS_PER_KEYCODE];
     private final Bitmask modifiersMask = new Bitmask();
     private final XKeycode[] keycodeMap = createKeycodeMap();
     private final ArraySet<Byte> pressedKeys = new ArraySet<>();
@@ -39,20 +39,25 @@ public class Keyboard {
 
     public ArraySet<Byte> getPressedKeys() { return pressedKeys; }
 
+    /** Where the keycode's first keysym is. X keycodes go up to 255, past what a signed byte holds. */
+    private static int keysymIndex(byte keycode) {
+        return (Byte.toUnsignedInt(keycode) - MIN_KEYCODE) * KEYSYMS_PER_KEYCODE;
+    }
+
     public void setKeysyms(byte keycode, int minKeysym, int majKeysym) {
-        int index = keycode - 8;
-        keysyms[index*KEYSYMS_PER_KEYCODE+0] = minKeysym;
-        keysyms[index*KEYSYMS_PER_KEYCODE+1] = majKeysym;
+        int index = keysymIndex(keycode);
+        keysyms[index] = minKeysym;
+        keysyms[index + 1] = majKeysym;
     }
 
     public boolean hasKeysyms(byte keycode, int minKeysym, int majKeysym) {
-        int index = keycode - 8;
-        return keysyms[index*KEYSYMS_PER_KEYCODE+0] == minKeysym && keysyms[index*KEYSYMS_PER_KEYCODE+1] == majKeysym;
+        int index = keysymIndex(keycode);
+        return keysyms[index] == minKeysym && keysyms[index + 1] == majKeysym;
     }
 
     public boolean hasKeysym(byte keycode, int keysym) {
-        int index = keycode - 8;
-        return keysyms[index*KEYSYMS_PER_KEYCODE+0] == keysym || keysyms[index*KEYSYMS_PER_KEYCODE+1] == keysym;
+        int index = keysymIndex(keycode);
+        return keysyms[index] == keysym || keysyms[index + 1] == keysym;
     }
 
     public void setKeyPress(byte keycode, int keysym) {
@@ -65,14 +70,20 @@ public class Keyboard {
 
     public void setKeyPress(byte keycode, int keysym, int shiftedKeysym, boolean autoRepeat) {
         triggerOnKeyPress(keycode, keysym, shiftedKeysym, autoRepeat);
-        pressedKeys.add(keycode);
-        if (isModifier(keycode)) modifiersMask.set(getModifierFlag(keycode));
+        boolean newPress = pressedKeys.add(keycode);
+        if (!isModifier(keycode)) return;
+
+        // A lock key changes at each new press and keeps its state when let go. Wine compares these bits with its own
+        // lock state at every key, and presses the lock key itself when they differ.
+        int flag = getModifierFlag(keycode);
+        if (!isLockKey(keycode)) modifiersMask.set(flag);
+        else if (newPress) modifiersMask.set(flag, !modifiersMask.isSet(flag));
     }
 
     public void setKeyRelease(byte keycode) {
         if (pressedKeys.contains(keycode)) {
             pressedKeys.remove(keycode);
-            if (isModifier(keycode)) modifiersMask.unset(getModifierFlag(keycode));
+            if (isModifier(keycode) && !isLockKey(keycode)) modifiersMask.unset(getModifierFlag(keycode));
             triggerOnKeyRelease(keycode);
         }
     }
@@ -202,7 +213,7 @@ public class Keyboard {
             if (type != android.view.KeyCharacterMap.FULL && type != android.view.KeyCharacterMap.ALPHA) {
                 // A keypad such as an MMO mouse's side buttons often has no Shift level. Keep what a full keyboard set
                 // for this key, or the US layout if none did, so the key stays the same key to Wine (Shift+mouse 1).
-                int index = (xKeycode.getId() - MIN_KEYCODE) * KEYSYMS_PER_KEYCODE;
+                int index = keysymIndex(xKeycode.getId());
                 if (keysyms[index] != 0) return new int[] {keysyms[index], keysyms[index + 1]};
                 map = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD);
             }
@@ -404,15 +415,17 @@ public class Keyboard {
         keyboard.setKeysyms(XKeycode.KEY_KP_MULTIPLY.getId(), 65450, 65450);
         keyboard.setKeysyms(XKeycode.KEY_KP_SUBTRACT.getId(), 65453, 65453);
         keyboard.setKeysyms(XKeycode.KEY_KP_ADD.getId(), 65451, 65451);
-        keyboard.setKeysyms(XKeycode.KEY_KP_0.getId(), 65456, 65438);
-        keyboard.setKeysyms(XKeycode.KEY_KP_1.getId(), 65457, 65436);
-        keyboard.setKeysyms(XKeycode.KEY_KP_2.getId(), 65458, 65433);
+        // Digits in both places: with Num Lock on, X takes the second symbol of a number pad key, and with it off the
+        // game still gets the first, so the pad gives digits either way.
+        keyboard.setKeysyms(XKeycode.KEY_KP_0.getId(), 65456, 65456);
+        keyboard.setKeysyms(XKeycode.KEY_KP_1.getId(), 65457, 65457);
+        keyboard.setKeysyms(XKeycode.KEY_KP_2.getId(), 65458, 65458);
         keyboard.setKeysyms(XKeycode.KEY_KP_3.getId(), 65459, 65459);
-        keyboard.setKeysyms(XKeycode.KEY_KP_4.getId(), 65460, 65430);
+        keyboard.setKeysyms(XKeycode.KEY_KP_4.getId(), 65460, 65460);
         keyboard.setKeysyms(XKeycode.KEY_KP_5.getId(), 65461, 65461);
-        keyboard.setKeysyms(XKeycode.KEY_KP_6.getId(), 65462, 65432);
-        keyboard.setKeysyms(XKeycode.KEY_KP_7.getId(), 65463, 65429);
-        keyboard.setKeysyms(XKeycode.KEY_KP_8.getId(), 65464, 65431);
+        keyboard.setKeysyms(XKeycode.KEY_KP_6.getId(), 65462, 65462);
+        keyboard.setKeysyms(XKeycode.KEY_KP_7.getId(), 65463, 65463);
+        keyboard.setKeysyms(XKeycode.KEY_KP_8.getId(), 65464, 65464);
         keyboard.setKeysyms(XKeycode.KEY_KP_9.getId(), 65465, 65465);
         keyboard.setKeysyms(XKeycode.KEY_KP_DEL.getId(), 65439, 0);
         keyboard.setKeysyms(XKeycode.KEY_F1.getId(), 65470, 0);
@@ -443,6 +456,10 @@ public class Keyboard {
                         keycode == XKeycode.KEY_CAPS_LOCK.getId() ||
                         keycode == XKeycode.KEY_NUM_LOCK.getId()
                 ;
+    }
+
+    private static boolean isLockKey(byte keycode) {
+        return keycode == XKeycode.KEY_CAPS_LOCK.getId() || keycode == XKeycode.KEY_NUM_LOCK.getId();
     }
 
     public static int getModifierFlag(byte keycode) {

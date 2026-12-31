@@ -59,6 +59,7 @@ local ROWS = {
 	{ header = "Touch interface" },
 	check("hudHideBars", "Hide the stock action bars"),
 	check("hudUnitFrames", "Place player, target and cast bar"),
+	check("hudOneBox", "Group party, raid and quests in one box"),
 	check("winSideFit", "Shrink wide windows to fit the dock"),
 	check("itemMenu", "Large item menu"),
 	check("touchStyle", "Mouse interface style while touching"),

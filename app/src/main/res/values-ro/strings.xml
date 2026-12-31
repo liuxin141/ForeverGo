@@ -238,6 +238,7 @@
     <string name="fw_account">Cont</string>
     <string name="fw_account_name">Nume cont</string>
     <string name="fw_add_addon">Adaugă addon</string>
+    <string name="fw_reload">Reîncarcă</string>
     <string name="fw_add_addon_explanation">Lipește un link de repository GitHub sau alege pe acest dispozitiv fișierul .zip al unui addon de pe CurseForge sau GitHub.</string>
     <string name="fw_add_an_addon">Adaugă un addon</string>
     <string name="fw_addon_accept">Acceptă</string>
@@ -254,15 +255,15 @@
     <string name="fw_addon_job_downloading">Se descarcă %1$s MB</string>
     <string name="fw_addon_job_downloading_of">Se descarcă %1$s din %2$s MB</string>
     <string name="fw_addon_job_failed">Eșuat</string>
+    <string name="fw_addon_updated">Actualizat</string>
+    <string name="fw_addon_auto_update">Actualizează automat addonurile</string>
+    <string name="fw_addon_auto_update_tip">La deschiderea ForeverGo</string>
+    <string name="fw_addon_favorite">Favorit</string>
+    <string name="fw_addon_discontinued">Abandonat</string>
     <string name="fw_addon_job_failed_because">Ultima încercare a eșuat: %1$s</string>
     <string name="fw_addon_job_percent">%1$d%%</string>
     <string name="fw_addon_job_queued">În coadă</string>
     <string name="fw_addon_job_unpacking">Se dezarhivează</string>
-    <string name="fw_addon_jobs_failed">%1$d eșuate (%2$s)</string>
-    <string name="fw_addon_jobs_installed">%1$d instalate</string>
-    <string name="fw_addon_jobs_installing">Se instalează addonurile · %1$d din %2$d finalizate</string>
-    <string name="fw_addon_jobs_updated">%1$d actualizate</string>
-    <string name="fw_addon_jobs_updating">Se actualizează addonurile · %1$d din %2$d finalizate</string>
     <string name="fw_addon_linking">Se leagă %1$s</string>
     <string name="fw_addon_not_linked">Nelegat</string>
     <string name="fw_addon_downloads">%1$s descărcări</string>
@@ -273,7 +274,6 @@
     <string name="fw_addon_sites_unreachable">Site-urile de addonuri nu au putut fi accesate. Verifică conexiunea.</string>
     <string name="fw_addon_curseforge_unavailable">Căutarea pe CurseForge nu este disponibilă acum. Poți adăuga în continuare un addon dintr-un link GitHub cu butonul +.</string>
     <string name="fw_addon_suggestion">Legi de %1$s de la %2$s (CurseForge)?</string>
-    <string name="fw_addon_updating">Se actualizează %1$s</string>
     <string name="fw_addon_version_unknown">Nicio versiune de joc indicată. Poate să nu funcționeze în %1$s.</string>
     <string name="fw_addon_version_unknown_forever">Nicio versiune de joc indicată. Poate să nu funcționeze în Forever.</string>
     <string name="fw_addons">Addonuri</string>
@@ -322,6 +322,8 @@
     <string name="fw_browser_login_insecure">Conexiunea securizată a paginii de autentificare nu a putut fi verificată.</string>
     <string name="fw_browser_login_launching">Se pornește WoW cu sesiunea Battle.net…</string>
     <string name="fw_browser_login_load_failed">Pagina de autentificare nu s-a putut încărca. Verifică conexiunea și încearcă din nou.</string>
+    <string name="fw_browser_login_code_app">Folosești un cod din aplicația Battle.net? Deschide mai întâi aplicația și așteaptă până se conectează.</string>
+    <string name="fw_browser_login_sent_back">Battle.net te-a trimis înapoi. Introdu din nou parola și folosește un cod nou sau alege SMS.</string>
     <string name="fw_browser_login_no_build">Nu se poate citi versiunea jocului instalat pentru autentificarea prin browser.</string>
     <string name="fw_browser_login_no_drive">Nu se poate găsi unitatea jocului pentru autentificarea prin browser.</string>
     <string name="fw_browser_login_page_failed">Battle.net nu a putut finaliza această pagină de autentificare. Încearcă mai târziu.</string>
@@ -786,7 +788,7 @@
     <string name="fw_tuning_shader_hud_detail">DXVK afișează o notificare în joc în timp ce compilează shaderele.</string>
     <string name="fw_about_made_by">ForeverGo este creat de HouseLegend</string>
     <string name="fw_about_built_on">Construit pe</string>
-    <string name="fw_about_built_on_note">ForeverGo se bazează pe aceste proiecte open-source, toate sub licență GPL-3.0. Mulțumiri tuturor celor care le-au construit.</string>
+    <string name="fw_about_built_on_note">ForeverGo se bazează pe aceste proiecte open-source. Mulțumiri tuturor celor care le-au construit.</string>
     <string name="fw_more_turnip">Mai multe versiuni Turnip</string>
     <string name="fw_turnip_note">Descărcări experimentale pentru acest profil GPU. Selectează un driver instalat mai sus pentru a-l încerca la următoarea pornire. Folosește Automat pentru a anula schimbarea.</string>
     <string name="fw_turnip_confirm">Descarci %1$s de la %2$s pe GitHub? Aceasta adaugă cod grafic de la terți. ForeverGo verifică fișierul înainte de a-l instala. Poate provoca blocări sau erori de randare când este selectat. Driverul tău actual rămâne selectat.</string>

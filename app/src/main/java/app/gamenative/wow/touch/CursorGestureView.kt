@@ -42,8 +42,12 @@ class CursorGestureView(context: Context, private val sink: TouchSink) : View(co
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Desktop captures a real mouse; in Touch an uncaptured mouse still clicks like a finger.
-        if (TouchSession.mode == SessionMode.DESKTOP && (0 until event.pointerCount).any { isMousePointer(event.source, event.getToolType(it)) }) return true
+        // Desktop captures a real mouse at once; in Touch a mouse that isn't captured yet still clicks like a finger.
+        if (TouchSession.mode == SessionMode.DESKTOP && (0 until event.pointerCount).any { isMousePointer(event.source, event.getToolType(it)) }) {
+            // The on-screen keyboard has the mouse, even after its own arrow closed it: a click on the game gives it back.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) sink.hideKeyboard()
+            return true
+        }
         syncBeacon()
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN && movieTap.down(TouchSession.ui?.movie == true)) return true
@@ -107,6 +111,20 @@ internal fun View.toggleKeyboard(sink: TouchSink) {
 /** A real mouse is pointer capture's job, never a finger. Pure, unit tested. */
 fun isMousePointer(source: Int, toolType: Int) =
     (source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE || toolType == MotionEvent.TOOL_TYPE_MOUSE
+
+/**
+ * Whether the game holds the mouse, so a camera turn goes on past the edge of the screen. Desktop holds it from the start,
+ * Touch and Controller from its first movement on, so a mouse nobody uses changes nothing, and never in the upright fishing
+ * mode. In none of them while the on-screen keyboard types: its keys need the mouse. Pure, unit tested.
+ */
+fun holdsMouse(mode: SessionMode, moved: Boolean, typing: Boolean, fishing: Boolean) = !typing && (mode == SessionMode.DESKTOP || (moved && !fishing))
+
+/** A real mouse moving over the game: not a touchpad, a pen or an injected pointer. */
+fun isMouseMovement(event: MotionEvent): Boolean {
+    val device = event.device ?: return false
+    if (event.actionMasked != MotionEvent.ACTION_HOVER_MOVE || event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) return false
+    return event.isFromSource(InputDevice.SOURCE_MOUSE) && !device.isVirtual && !device.supportsSource(InputDevice.SOURCE_TOUCHPAD)
+}
 
 /**
  * One log line per gesture that some phones take for a system gesture: three or more fingers, or two that the system then

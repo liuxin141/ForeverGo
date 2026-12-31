@@ -44,8 +44,9 @@ object AddonArchive {
      * - Other folders without a TOC are left out, so they never replace an installed folder. WoW doesn't load them.
      * - Mac metadata (`__MACOSX/`, `._` files) is skipped.
      * - Entries that are absolute or contain `..` throw `IOException("unsafe path")`.
+     * - [beforeSwap] runs last before an installed folder is touched; what it throws leaves them all as they were.
      */
-    fun install(zip: File, addonsDir: File): List<String> {
+    fun install(zip: File, addonsDir: File, beforeSwap: () -> Unit = {}): List<String> {
         addonsDir.mkdirs()
         val staging = File(addonsDir, "$TEMP_PREFIX${System.nanoTime()}")
         if (!staging.mkdirs()) throw IOException("cannot create ${staging.path}")
@@ -57,6 +58,7 @@ object AddonArchive {
             if (folders.isEmpty()) throw IOException("no addon folders in ${zip.name}")
             if (folders.map { it.second.lowercase() }.distinct().size != folders.size) throw IOException("two addons named alike in ${zip.name}")
             if (folders.any { isBundledAddonFolder(it.second) }) throw BundledAddonProtected()
+            beforeSwap()
             swapIn(folders, addonsDir)
             return folders.map { it.second }.sorted()
         } finally {

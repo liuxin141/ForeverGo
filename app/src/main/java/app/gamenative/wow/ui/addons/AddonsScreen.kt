@@ -13,10 +13,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.ScrollState
 import java.io.File
 import androidx.compose.ui.unit.Dp
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.focus.FocusRequester
@@ -38,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,7 +59,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Column
@@ -68,22 +69,22 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import android.icu.text.CompactDecimalFormat
 import java.util.Locale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -135,15 +136,15 @@ fun AddonsRoute(launcher: LauncherController, addons: AddonsController?, onBack:
 @Composable
 fun AddonsScreen(c: AddonsController, onBack: () -> Unit) {
     var showUrlDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(c) { if (c.installed == null) c.refreshInstalled() }
+    LifecycleResumeEffect(c) {
+        c.refreshInstalled()
+        onPauseOrDispose {}
+    }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) c.installFromFile(uri)
     }
     // Some file managers label zips as generic binary files, so that type is offered too.
     val pickZip = { zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
-    var stripHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val stripClearance = if (c.jobs.isNotEmpty()) with(density) { stripHeightPx.toDp() } + 12.dp else 0.dp
     val group = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val rowFocus = remember { FocusRequester() }
@@ -153,7 +154,7 @@ fun AddonsScreen(c: AddonsController, onBack: () -> Unit) {
     var atTop by remember { mutableStateOf(true) }
     LaunchedEffect(listState) { snapshotFlow { listState.isScrollInProgress }.collect { scrolling -> if (!scrolling) atTop = !listState.canScrollBackward } }
     LaunchedEffect(c.mode, c.category, c.query) { listState.scrollToItem(0) }
-    LaunchedEffect(c.recommendedMissing, c.listings.firstOrNull()?.remote?.projectId) { if (atTop) listState.scrollToItem(0) }
+    LaunchedEffect(c.recommendedMissing, c.looseJobs.size, c.listings.firstOrNull()?.remote?.projectId) { if (atTop) listState.scrollToItem(0) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -166,7 +167,7 @@ fun AddonsScreen(c: AddonsController, onBack: () -> Unit) {
             if (page == null && opened) runCatching { rowFocus.requestFocus() }
             opened = page != null
         }
-        Column(Modifier.fillMaxSize().padding(bottom = stripClearance).keepFocus(group)) {
+        Column(Modifier.fillMaxSize().keepFocus(group)) {
             if (page != null) {
                 DetailPage(c, page, closeDetail)
                 return@Column
@@ -191,17 +192,6 @@ fun AddonsScreen(c: AddonsController, onBack: () -> Unit) {
 
                 Detail(c, listing, Modifier.weight(1f).fillMaxHeight().padding(start = 19.dp, top = 4.dp, end = 21.dp, bottom = 12.dp))
             }
-        }
-
-        if (c.jobs.isNotEmpty()) {
-            JobStrip(
-                c,
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(start = 21.dp, end = 21.dp, bottom = 12.dp)
-                    .onSizeChanged { stripHeightPx = it.height },
-            )
         }
     }
 
@@ -239,7 +229,7 @@ fun AddonsScreen(c: AddonsController, onBack: () -> Unit) {
 @Composable
 private fun AddonsBar(c: AddonsController, wide: Boolean, onAdd: () -> Unit) {
     val browse = c.mode == AddonsController.Mode.BROWSE
-    val tabs = listOf(FwTab(stringResource(R.string.fw_installed), count = c.installed?.size?.toString() ?: "…"), FwTab(stringResource(R.string.fw_browse)))
+    val tabs = listOf(FwTab(stringResource(R.string.fw_installed), count = c.installed?.size?.takeIf { !c.reading }?.toString() ?: "…"), FwTab(stringResource(R.string.fw_browse)))
     val room = fwTabsRange(tabs).first
     val pick = { index: Int -> c.switchMode(if (index == 0) AddonsController.Mode.INSTALLED else AddonsController.Mode.BROWSE) }
     FwTopBar(
@@ -254,13 +244,18 @@ private fun AddonsBar(c: AddonsController, wide: Boolean, onAdd: () -> Unit) {
     ) {
         UpdateAllButton(c)
 
-        if (wide) AddAddonButton(onAdd)
+        if (!wide) return@FwTopBar
+        BarButton(FwIcons.Reload, stringResource(R.string.fw_reload), c::refreshInstalled)
+
+        BarButton(FwIcons.Add, stringResource(R.string.fw_add_addon), onAdd)
     }
     if (wide) return
     Row(Modifier.fillMaxWidth().padding(start = 21.dp, end = 21.dp, top = 3.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         SearchField(c, Modifier.weight(1f))
 
-        AddAddonButton(onAdd)
+        BarButton(FwIcons.Reload, stringResource(R.string.fw_reload), c::refreshInstalled)
+
+        BarButton(FwIcons.Add, stringResource(R.string.fw_add_addon), onAdd)
     }
 }
 
@@ -301,7 +296,7 @@ private fun UpdateAllButton(c: AddonsController) {
 }
 
 @Composable
-private fun AddAddonButton(onClick: () -> Unit) {
+private fun BarButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
@@ -313,7 +308,7 @@ private fun AddAddonButton(onClick: () -> Unit) {
             .border(1.dp, Fw.ActionLine, Fw.ButtonShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(FwIcons.Add, contentDescription = stringResource(R.string.fw_add_addon), tint = Fw.OnAction, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = description, tint = Fw.OnAction, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -340,19 +335,46 @@ private fun FilterRow(c: AddonsController) {
     }
 }
 
-/** One card for Forever Smart Graphics while it isn't installed; installs through the same job strip as a list row. */
+/** One card for Forever Smart Graphics while it isn't installed; installs through the same job as a list row. */
 @Composable
 private fun RecommendedCard(c: AddonsController) {
     val job = c.recommendedJob
     FwSettingRow(
         title = stringResource(R.string.fw_smart_graphics_title),
-        subtitle = stringResource(R.string.fw_recommended) + " · " + stringResource(R.string.fw_smart_graphics_summary),
+        subtitle = job?.let { failure(it) } ?: (stringResource(R.string.fw_recommended) + " · " + stringResource(R.string.fw_smart_graphics_summary)),
         icon = FwIcons.Auto,
         card = true,
     ) {
         if (job != null && job.state != AddonJob.State.DONE) JobState(job)
 
         FwButton(stringResource(R.string.fw_install), { c.installRecommended() }, kind = FwButtonKind.Ghost, enabled = c.working == null && job?.active != true, small = true)
+    }
+}
+
+/** An install the list has no row for yet: one from a link, or one whose Browse page is no longer shown. */
+@Composable
+private fun LooseJobRow(job: AddonJob, busy: Boolean, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    FwSettingRow(title = job.name, subtitle = failure(job), icon = FwIcons.Download, card = true) {
+        if (job.active) return@FwSettingRow JobProgress(job)
+        FwButton(stringResource(R.string.fw_retry), onRetry, kind = FwButtonKind.Ghost, enabled = !busy, small = true)
+
+        ClearButton(onDismiss)
+    }
+}
+
+/** Why [job] failed; null while it hasn't. */
+@Composable
+private fun failure(job: AddonJob): String? = when {
+    job.state != AddonJob.State.FAILED -> null
+    job.error.isNullOrBlank() -> stringResource(R.string.fw_addon_job_failed)
+    else -> stringResource(R.string.fw_addon_job_failed_because, job.error)
+}
+
+@Composable
+private fun JobProgress(job: AddonJob) {
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        JobState(job)
+        if (job.state == AddonJob.State.DOWNLOADING) FwProgress(job.fraction, Modifier.width(72.dp))
     }
 }
 
@@ -387,7 +409,8 @@ private fun AddonList(c: AddonsController, state: LazyListState, rowFocus: Focus
         c.installed?.isNotEmpty() == true -> stringResource(R.string.fw_nothing_found_try_another_name)
         else -> stringResource(R.string.fw_no_addons_installed_yet_switch_to_browse)
     }
-    if (empty != null) {
+    val looseJobs = c.looseJobs
+    if (empty != null && looseJobs.isEmpty()) {
         Column(modifier) {
             if (c.recommendedMissing) Box(Modifier.padding(horizontal = 21.dp)) { RecommendedCard(c) }
 
@@ -401,6 +424,15 @@ private fun AddonList(c: AddonsController, state: LazyListState, rowFocus: Focus
     // The list clips, so its own padding leaves room for the focus ring.
     LazyColumn(modifier, state, PaddingValues(start = 21.dp, top = 5.dp, end = if (wide) 17.dp else 21.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (c.recommendedMissing) item(key = "recommended") { Box(Modifier.keepInnerFocus()) { RecommendedCard(c) } }
+
+        items(looseJobs.entries.toList(), key = { "job:${it.key}" }) { (key, job) ->
+            Box(Modifier.keepInnerFocus()) { LooseJobRow(job, busy, onRetry = { c.retry(key) }, onDismiss = { c.dismiss(key) }) }
+        }
+
+        if (empty != null) {
+            item(key = "empty") { EmptyNote(empty) }
+            return@LazyColumn
+        }
 
         items(c.listings, key = { "${it.remote.provider}:${it.remote.projectId}" }) { listing ->
             val selected = selectedListing == listing
@@ -424,6 +456,7 @@ private fun AddonList(c: AddonsController, state: LazyListState, rowFocus: Focus
                         c.install(listing)
                     },
                     onUpdate = { c.update(listing) },
+                    onFavorite = { c.toggleFavorite(listing) },
                     modifier = if (selected) Modifier.focusRequester(rowFocus) else Modifier,
                 )
             }
@@ -444,6 +477,7 @@ private fun AddonRow(
     onClick: () -> Unit,
     onInstall: () -> Unit,
     onUpdate: () -> Unit,
+    onFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val (remote, _, installed) = listing
@@ -456,33 +490,66 @@ private fun AddonRow(
         remote.downloads.takeIf { browse && it > 0 }?.let { stringResource(R.string.fw_addon_downloads, compactCount(it)) },
     ).joinToString(" · ")
     val small = Fw.Data.copy(fontSize = 11.5.sp, color = Fw.Muted)
+    val status = rowStatus(listing, job)
+    val failed = job?.takeIf { status == RowStatus.FAILED }?.let { failure(it) }
     FwRow(selected, onClick, modifier.heightIn(min = 79.dp).onFocusChanged { if (it.hasFocus) onFocusSelect() }) {
         AddonIcon(listing, 42.dp, lit = selected)
 
         Column(Modifier.weight(1f)) {
             Text(remote.name, style = Fw.RowTitle.copy(fontSize = 14.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp))
             if (meta.isNotEmpty()) Text(meta, style = Fw.Data, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (browse && remote.summary.isNotBlank()) Text(remote.summary, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!browse && version != null) Text(version, style = if (listing.updateAvailable) small.copy(color = Fw.Link) else small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (failed != null) return@Column Text(failed, style = small.copy(color = Fw.Warn), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val last = if (browse) remote.summary else version.orEmpty()
+            val discontinued = if (remote.discontinued) stringResource(R.string.fw_addon_discontinued) else ""
+            if (last.isNotBlank() || remote.discontinued) {
+                val text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = Fw.Warn)) { append(discontinued) }
+                    if (last.isNotBlank() && remote.discontinued) append(" · ")
+                    append(last)
+                }
+                Text(text, style = if (!browse && listing.updateAvailable) small.copy(color = Fw.Link) else small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             installed?.takeIf { !it.bundled && !it.linked && curseForgeEnabled }?.suggestion?.let {
                 Text(stringResource(R.string.fw_addon_suggestion, it.name, it.author), style = small.copy(color = Fw.Link), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
-        when {
-            job != null && job.state != AddonJob.State.DONE -> Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                JobState(job)
-                if (job.state == AddonJob.State.DOWNLOADING) FwProgress(job.fraction, Modifier.width(72.dp))
-            }
-            installed?.bundled == true -> Text(stringResource(R.string.fw_addon_built_in), style = small, maxLines = 1)
-            listing.updateAvailable -> FwButton(stringResource(R.string.fw_update), onUpdate, enabled = !busy, small = true)
-            installed?.linked == false -> Text(stringResource(R.string.fw_addon_not_linked), style = small, maxLines = 1)
-            installed != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        when (status) {
+            RowStatus.RUNNING -> job?.let { JobProgress(it) }
+            RowStatus.FAILED -> FwButton(stringResource(R.string.fw_retry), if (installed != null) onUpdate else onInstall, kind = FwButtonKind.Ghost, enabled = !busy, small = true)
+            RowStatus.GET -> FwButton(stringResource(R.string.fw_get), onInstall, kind = FwButtonKind.Ghost, enabled = !busy && file?.installable == true, small = true)
+            RowStatus.BUILT_IN -> Text(stringResource(R.string.fw_addon_built_in), style = small, maxLines = 1)
+            RowStatus.UPDATE -> FwButton(stringResource(R.string.fw_update), onUpdate, enabled = !busy, small = true)
+            RowStatus.NOT_LINKED -> Text(stringResource(R.string.fw_addon_not_linked), style = small, maxLines = 1)
+            RowStatus.UPDATED, RowStatus.INSTALLED -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Icon(FwIcons.Check, contentDescription = null, tint = Fw.Ok, modifier = Modifier.size(14.dp))
-                Text(stringResource(R.string.fw_installed), style = small.copy(color = Fw.Ok, fontWeight = FontWeight(630)), maxLines = 1)
+                Text(stringResource(if (status == RowStatus.UPDATED) R.string.fw_addon_updated else R.string.fw_installed), style = small.copy(color = Fw.Ok, fontWeight = FontWeight(630)), maxLines = 1)
             }
-            else -> FwButton(stringResource(R.string.fw_get), onInstall, kind = FwButtonKind.Ghost, enabled = !busy && file?.installable == true, small = true)
         }
+
+        if (!browse && installed != null) FavoriteStar(installed.favorite, onFavorite)
+    }
+}
+
+/** Its target is 48 dp, but it takes only the star's own room, so that lines up with the row's edge. */
+@Composable
+private fun FavoriteStar(on: Boolean, onToggle: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val label = stringResource(R.string.fw_addon_favorite)
+    Box(
+        Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val inset = 13.dp.roundToPx()
+                layout(placeable.width - inset * 2, placeable.height) { placeable.place(-inset, 0) }
+            }
+            .size(48.dp)
+            .toggleable(on, interaction, indication = null, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(4.dp)
+            .fwFocus(interaction, Fw.ButtonShape, lift = false),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (on) FwIcons.Star else FwIcons.StarOff, contentDescription = label, tint = if (on) Fw.Accent else Fw.Muted, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -663,97 +730,6 @@ private fun AddonArt(remote: RemoteAddon) {
     }
 }
 
-/**
- * Floating card while installs and updates run: the batch summary, then one row per job.
- * Retry and Close show once nothing is still running, same as before. Rows scroll when a batch is long
- * so the card doesn't cover the list.
- */
-@Composable
-private fun JobStrip(c: AddonsController, modifier: Modifier = Modifier) {
-    val jobs = c.jobs.values.toList()
-    val running = jobs.count { it.active }
-    val failed = jobs.filter { it.state == AddonJob.State.FAILED }
-    val done = jobs.count { it.state == AddonJob.State.DONE }
-    val updating = jobs.all { it.update }
-    Column(
-        modifier
-            .shadow(8.dp, Fw.CardShape, clip = false)
-            .background(Fw.Dialog, Fw.CardShape)
-            .border(1.dp, Fw.DialogLine, Fw.CardShape)
-            .pointerInput(Unit) { detectTapGestures { } }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val text = if (running > 0) {
-                val single = jobs.singleOrNull()
-                when {
-                    single != null -> stringResource(if (single.update) R.string.fw_addon_updating else R.string.fw_addon_installing, single.name) + " · " + jobLabel(single)
-                    updating -> stringResource(R.string.fw_addon_jobs_updating, jobs.size - running, jobs.size)
-                    else -> stringResource(R.string.fw_addon_jobs_installing, jobs.size - running, jobs.size)
-                }
-            } else {
-                listOfNotNull(
-                    done.takeIf { it > 0 }?.let { stringResource(if (updating) R.string.fw_addon_jobs_updated else R.string.fw_addon_jobs_installed, it) },
-                    failed.takeIf { it.isNotEmpty() }?.let { f -> stringResource(R.string.fw_addon_jobs_failed, f.size, f.joinToString(", ") { it.name }) },
-                ).joinToString(" · ")
-            }
-            Text(
-                text,
-                style = Fw.RowTitle.copy(fontSize = 13.sp, lineHeight = 18.sp, color = if (running == 0 && failed.isNotEmpty()) Fw.Warn else Fw.Bone),
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (running == 0) {
-                if (failed.isNotEmpty()) FwButton(stringResource(R.string.fw_retry), c::retryFailed, kind = FwButtonKind.Ghost, small = true)
-
-                FwButton(stringResource(R.string.fw_close), c::closeJobs, kind = FwButtonKind.Quiet, small = true)
-            }
-        }
-        // The line above already names a single job, and only here an addon from a link can say what went wrong.
-        jobs.singleOrNull()?.let {
-            if (it.state == AddonJob.State.FAILED && !it.error.isNullOrBlank()) Text(it.error, style = Fw.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            return@Column JobBar(it)
-        }
-
-        Column(
-            Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            jobs.forEach { JobLine(it) }
-        }
-    }
-}
-
-@Composable
-private fun JobLine(job: AddonJob) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(job.name, style = Fw.Data.copy(color = Fw.Bone), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        JobBar(job, Modifier.weight(1f))
-        Text(
-            jobLabel(job),
-            style = Fw.Data.copy(color = if (job.state == AddonJob.State.FAILED) Fw.Danger else Fw.Ash),
-            modifier = Modifier.weight(1f),
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** An [FwProgress] that also says in its colour how the job ended. */
-@Composable
-private fun JobBar(job: AddonJob, modifier: Modifier = Modifier) {
-    val ended = when (job.state) {
-        AddonJob.State.DONE -> Fw.Ok
-        AddonJob.State.FAILED -> Fw.Danger
-        else -> null
-    }
-    if (ended != null) return Box(modifier.fillMaxWidth().height(4.dp).background(ended, Fw.Pill))
-    FwProgress(if (job.state == AddonJob.State.QUEUED) 0f else if (job.state == AddonJob.State.UNPACKING) 1f else job.fraction, modifier)
-}
-
 /** A job's state in a few characters, for the list: Queued, 62%, 3.1 MB, Unpacking, Failed. */
 @Composable
 private fun jobLabel(job: AddonJob): String = when (job.state) {
@@ -843,5 +819,5 @@ private fun sourceName(id: String, localSource: String) = when (id) {
     else -> id
 }
 
-internal fun addonsControllerFor(root: String, product: app.gamenative.wow.product.WowProduct?, scope: kotlinx.coroutines.CoroutineScope, context: android.content.Context): AddonsController? =
-    product?.let { AddonsController(File(root), it, scope, context) }
+internal fun addonsControllerFor(root: String, product: app.gamenative.wow.product.WowProduct?, scope: kotlinx.coroutines.CoroutineScope, context: android.content.Context, gameRunning: () -> Boolean): AddonsController? =
+    product?.let { AddonsController(File(root), it, scope, context, gameRunning) }

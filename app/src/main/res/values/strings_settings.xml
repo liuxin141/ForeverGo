@@ -7,6 +7,7 @@
 
     <!-- Controls -->
     <string name="fw_set_play_with">Play with</string>
+    <string name="fw_set_extra_modes">Extra modes</string>
     <string name="fw_set_play_with_tip">Auto switches when you connect a controller</string>
     <string name="fw_set_touch_controls_tip">Stick, buttons and sizes</string>
     <string name="fw_set_touch_ui">Touch-friendly game windows and HUD</string>
@@ -27,6 +28,13 @@
     <string name="fw_set_voice_chat_note">Mic is open while you play</string>
     <string name="fw_set_vibration">Vibration</string>
     <string name="fw_set_vibration_tip">Buttons, combat and alerts</string>
+    <string name="fw_fishing_mode_tip">Adds a button to the Quick Menu and the gear menu: play upright, with Fishing on the main button</string>
+    <string name="fw_fishing_warning">This may break Blizzard\'s terms. We are not sure. You use it at your own risk.</string>
+    <string name="fw_fishing_ask">Turn on Fishing mode?</string>
+    <string name="fw_fishing_understand">I understand the risk and take responsibility</string>
+    <string name="fw_fishing_turn_on">Turn on</string>
+    <string name="fw_fishing_start">Start game in fishing mode</string>
+    <string name="fw_fishing_bite">Vibrate on a bite</string>
 
     <!-- Game -->
     <string name="fw_set_region_tip">The Battle.net region you play in</string>
@@ -71,4 +79,5 @@
     <string name="fw_set_made_by_tip">Opens GitHub</string>
     <string name="fw_set_credits">Credits and licenses</string>
     <string name="fw_set_credits_tip">The projects ForeverGo is built on</string>
+    <string name="fw_set_license_texts">License texts</string>
 </resources>

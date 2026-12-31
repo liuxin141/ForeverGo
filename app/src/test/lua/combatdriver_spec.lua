@@ -135,6 +135,9 @@ for _, name in ipairs({ "Grid", "GridButtons", "Wheel", "Buttons", "Slotless", "
 	for event in file:read("*a"):gmatch('"([A-Z][A-Z]+_[A-Z_]+)"') do events[event] = true end
 	file:close()
 end
+-- FWT_SPELLS only ever comes after a fight; SPELLS_CHANGED, which asks for it, is fired here.
+events.FWT_SPELLS = nil
+assert(events.SPELLS_CHANGED)
 events.ADDON_LOADED, events.FWT_READY, events.FWT_LIFT, events.FWT_GRID, events.PLAYER_REGEN_ENABLED, events.PLAYER_REGEN_DISABLED = nil
 local fired = 0
 for name in pairs(events) do fg.Fire(name, "target", 1) fired = fired + 1 end

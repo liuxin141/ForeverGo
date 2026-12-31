@@ -35,7 +35,8 @@ interface TouchSink {
 enum class Control(val key: XKeycode) {
     SESSION_TOUCH(XKeycode.KEY_SEMICOLON), SESSION_PAD(XKeycode.KEY_APOSTROPHE), SESSION_DESKTOP(XKeycode.KEY_COMMA), RESYNC(XKeycode.KEY_PERIOD),
     WHEEL_ON(XKeycode.KEY_BRACKET_LEFT), WHEEL_OFF(XKeycode.KEY_BRACKET_RIGHT), RELOAD(XKeycode.KEY_SLASH), OPEN_HUB(XKeycode.KEY_BACKSLASH),
-    DEBUG_ON(XKeycode.KEY_EQUAL), DEBUG_OFF(XKeycode.KEY_MINUS), DEBUG_MARK(XKeycode.KEY_GRAVE),
+    DEBUG_ON(XKeycode.KEY_EQUAL), DEBUG_OFF(XKeycode.KEY_MINUS), DEBUG_MARK(XKeycode.KEY_GRAVE), SCREEN(XKeycode.KEY_F5),
+    FISH_ON(XKeycode.KEY_F6), FISH_OFF(XKeycode.KEY_F7), CHAT(XKeycode.KEY_F9),
 }
 
 // CHAT is Enter, the game's own open-chat key: the edit box takes focus and the IME follows it (Sync).
@@ -47,11 +48,14 @@ enum class MouseButton { LEFT, RIGHT }
 
 private fun cs(key: XKeycode) = Chord(listOf(XKeycode.KEY_CTRL_L, XKeycode.KEY_SHIFT_L), key)
 
+/** What the Use view sends over the wheel's main button in the fishing mode (Fishing.lua). */
+val FISH_CHORD = cs(XKeycode.KEY_F8)
+
 object TouchSpec {
     const val ADDON_FOLDER = "ForeverGo"
     const val OLD_ADDON_FOLDER = "ForeverywhereTouch"   // the addon's name before ForeverGo
-    // The core (ADDON_FOLDER: Settings.lua, heartbeat, SavedVariables) loads one of the other two per mode (Core.lua loadMode).
-    val ADDON_FOLDERS = listOf(ADDON_FOLDER, "ForeverGo_Touch", "ForeverGo_Controller")
+    // The core (ADDON_FOLDER: Settings.lua, heartbeat, SavedVariables) loads Touch or Controller per mode, and Fishing with the fishing mode (Core.lua loadMode).
+    val ADDON_FOLDERS = listOf(ADDON_FOLDER, "ForeverGo_Touch", "ForeverGo_Controller", "ForeverGo_Fishing")
     // key timing
     const val TAP_HOLD_MS = 60L
     const val MOD_LEAD_MS = 0L          // raise to 30 if modified chords misfire on device

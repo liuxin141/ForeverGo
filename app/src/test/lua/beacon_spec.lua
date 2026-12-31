@@ -1,34 +1,44 @@
 -- Run: /opt/homebrew/bin/lua app/src/test/lua/beacon_spec.lua (from the repo root). Stubs only the WoW API Beacon.lua touches.
--- Checks the painted 31-cell strip against iteration2.md 4.6, decoding it the way BeaconCodec does.
+-- Checks the line at the bottom of the picture: its one pixel, its place, and its message, decoded the way the app's BeaconLine does.
 dofile("app/src/test/lua/guard.lua")
 
 local settings = { touch = true, beacon = true }
 local live = {}
 local handlers, frames = {}, {}
-local beaconFrame, stripFrame
+local lineFrame
 
 local function newTexture()
 	local t = {}
 	function t:SetTexture(path) self.path = path end
-	function t:SetVertexColor(r, g, b) self.v, self.g, self.b, self.colours = r, g, b, (self.colours or 0) + 1 end
+	function t:SetSnapToPixelGrid(on) self.snap = on end
+	function t:SetTexelSnappingBias(bias) self.bias = bias end
+	function t:SetAllPoints(to) self.all = to end
+	function t:SetVertexColor(r, g, b) self.r, self.g, self.b, self.colours = r, g, b, (self.colours or 0) + 1 end
 	function t:SetSize(w, h) self.w, self.h = w, h end
-	function t:SetPoint(_, _, _, x) self.x, self.points = x, (self.points or 0) + 1 end
+	function t:SetPoint(point, to, relPoint, x, y)
+		assert(point == "BOTTOMLEFT" and to == lineFrame and relPoint == point and y == 0, "a pixel sits on the line")
+		self.x, self.points = x, (self.points or 0) + 1
+	end
 
 	return t
 end
 
-local function newFrame(name)
-	local f = { name = name, shown = true, textures = {}, scripts = {} }
+-- No SetScale, no SetFrameLevel: the line is sized in the screen's own units.
+local function newFrame(name, parent)
+	local f = { name = name, parent = parent, shown = true, textures = {}, scripts = {}, anchors = {} }
 	function f:CreateTexture()
 		local t = newTexture()
 		table.insert(self.textures, t)
 
 		return t
 	end
-	function f:SetFrameStrata() end
-	function f:SetPoint(_, _, _, x) self.x = x end
-	function f:SetSize(w, h) self.w, self.h = w, h end
+	function f:SetFrameStrata(strata) self.strata = strata end
+	function f:EnableMouse(on) self.mouse = on end
+	function f:SetPoint(point, to, relPoint, x, y) self.anchors[point] = { to = to, relPoint = relPoint, x = x, y = y } end
+	function f:SetHeight(h) self.h = h end
 	function f:IsShown() return self.shown end
+	function f:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+	function f:Hide() self.shown = false end
 	function f:SetShown(on) self.shown = on end
 	function f:SetScript(event, fn) self.scripts[event] = fn end
 	function f:HookScript() end
@@ -41,16 +51,15 @@ _G.UIParent = newFrame("UIParent")
 function UIParent:GetWidth() return 1920 end
 function UIParent:GetHeight() return 1080 end
 _G.WorldFrame = {}
-function _G.CreateFrame(_, name)
-	local f = newFrame(name)
+function _G.CreateFrame(_, name, parent)
+	local f = newFrame(name, parent)
 	table.insert(frames, f)
-	if name == "ForeverywhereTouchBeacon" then beaconFrame = f end
-	if name == "ForeverGoBeaconV2" then stripFrame = f end
+	if name == "ForeverGoLine" then lineFrame = f end
 
 	return f
 end
-local screenHeight = 1080
-function _G.GetPhysicalScreenSize() return 1920, screenHeight end
+local screenWidth, screenHeight = 1920, 1080
+function _G.GetPhysicalScreenSize() return screenWidth, screenHeight end
 function _G.InCombatLockdown() return live.combat or false end
 function _G.UnitHealth() return live.hp or 100 end
 function _G.UnitHealthMax() return 100 end
@@ -79,7 +88,7 @@ _G.ForeverGoHub = {
 }
 
 local ns = {
-	app = {},
+	app = {}, Fishing = function() return live.fishing or false end,
 	Hub = { IsOpen = function() return hubOpen end, Open = function() hubOpen = true end, Close = function() hubOpen = false end },
 	Book = { Right = function() return live.bookRight or 0 end },
 	IsDirty = function() return live.dirty or false end,
@@ -95,18 +104,21 @@ local ns = {
 }
 local function fire(event, ...) for _, fn in ipairs(handlers[event] or {}) do fn(...) end end
 
-assert(loadfile("app/src/main/assets/wow/addons/ForeverGo/Beacon.lua"))("ForeverGo", ns)
+for _, file in ipairs({ "Line", "Beacon" }) do assert(loadfile("app/src/main/assets/wow/addons/ForeverGo/" .. file .. ".lua"))("ForeverGo", ns) end
+assert(not lineFrame.shown, "nothing on the screen before the login")
 fire("PLAYER_LOGIN")
 hooksecurefunc(ns.Hub, "Open", ns.BeaconRefresh)
 hooksecurefunc(ns.Hub, "Close", ns.BeaconRefresh)
-assert(beaconFrame == frames[1], "beacon frame is the first frame created")
-local sampler = frames[3]
-assert(stripFrame == frames[2] and sampler.name == nil, "v2 strip, then the sampler")
+assert(lineFrame == frames[1], "the line is the first frame created")
+local function framesWith(script)
+	local out = {}
+	for _, f in ipairs(frames) do if f.scripts[script] then out[#out + 1] = f end end
 
-local px = 768 / 1080
-assert(#beaconFrame.textures == 31, "31 cells")
-assert(math.abs(beaconFrame.w - 124 * px) < 1e-9, "strip is 124 physical px wide")
-assert(math.abs(beaconFrame.textures[31].x - 120 * px) < 1e-9, "last cell sits at 120 px")
+	return out
+end
+-- Beacon.lua's own frames, in the order it makes them: the movie's watcher, the interface, the sampler, the poller.
+local watcher, interface, sampler = frames[2], frames[3], frames[4]
+assert(#frames == 5 and interface.parent == UIParent and sampler.parent == UIParent and not watcher.parent and framesWith("OnUpdate")[1] == sampler)
 
 -- Expected payload string for the bit positions that are on (payload bit n = character n + 1).
 local function expect(on)
@@ -117,22 +129,51 @@ local function expect(on)
 	return table.concat(s)
 end
 
--- Mirrors BeaconCodec.decode: sync 1011 in cells 0-3, end 1 in cell 30, even parity over cells 4-28 stored in cell 29.
-local function decode()
-	local values = {}
-	for i = 1, 31 do values[i] = beaconFrame.textures[i].v end
-	assert(table.concat(values, "", 1, 4) == "1011", "sync")
-	assert(values[31] == 1, "end cell")
-
-	local ones, payload = 0, {}
-	for i = 5, 29 do
-		ones = ones + values[i]
-		table.insert(payload, values[i])
+-- Pixel number to texture, from where it sits.
+local function pixels()
+	local out = {}
+	for _, t in ipairs(lineFrame.textures) do
+		if t.x then
+			local at = t.x * screenHeight / 768
+			local whole = math.floor(at + 0.5)
+			assert(math.abs(at - whole) < 1e-6 and not out[whole], "a pixel on a whole pixel of its own: " .. at)
+			out[whole] = t
+		end
 	end
-	assert((ones % 2 == 1) == (values[30] == 1), "parity")
 
-	return table.concat(payload)
+	return out
 end
+
+-- The 56 pixels of the message, 0 to 7 each.
+local function digits()
+	local out, all = {}, pixels()
+	for i = 1, 56 do
+		local t = all[i + 1]
+		out[i] = math.floor((t.r * 4 + t.g * 2 + t.b) * 255 / 16 + 0.5)
+	end
+
+	return out
+end
+
+-- Mirrors BeaconLine.decode: 56 digits -> 21 bytes; magic, version and both sums must hold, else nil.
+local unpack = unpack or table.unpack
+local function message(values)
+	local bits, bytes = {}, {}
+	for _, v in ipairs(values or digits()) do bits[#bits + 1], bits[#bits + 2], bits[#bits + 3] = math.floor(v / 4), math.floor(v / 2) % 2, v % 2 end
+	for n = 0, 20 do
+		local x = 0
+		for k = 1, 8 do x = x * 2 + bits[n * 8 + k] end
+		bytes[n + 1] = x
+	end
+	local a, b = 0, 0
+	for n = 1, 17 do a = a + bytes[n]; b = b + a end
+	if bytes[1] ~= 0x47 or bytes[2] ~= 3 or bytes[18] * 256 + bytes[19] ~= b or bytes[20] * 256 + bytes[21] ~= a then return nil end
+
+	local state = {}
+	for n = 0, 25 do state[n + 1] = math.floor(bytes[3 + math.floor(n / 8)] / 2 ^ (n % 8)) % 2 end
+	return { state = table.concat(state, "", 1, 25):gsub("%.0", ""), up = state[26] == 1, payload = { unpack(bytes, 7, 17) } }
+end
+local function decode() return message().state end
 
 local function check(name, on)
 	fire("FWT_SETTING", name)
@@ -149,7 +190,7 @@ end
 -- Session on, idle: only the session bit.
 reset({})
 check("session idle", { 0 })
-assert(beaconFrame.shown and sampler.shown, "shown in session")
+assert(lineFrame.shown and sampler.shown, "shown in session")
 
 -- The game lists no gamepad (the AFK pad drop): bit 8 in session, so the app re-plugs the stick's pad.
 C_GamePad = { GetAllDeviceIDs = function() return {} end }
@@ -161,7 +202,7 @@ C_GamePad = nil
 -- Pad session: session bit off, pad UI on, beacon still shown, hover sampling off.
 reset({ session = false, gamepad = true })
 check("pad session", { 5 })
-assert(beaconFrame.shown, "shown in pad session")
+assert(lineFrame.shown, "shown in pad session")
 assert(not sampler.shown, "no hover sampling in pad session")
 
 -- Window docked at half the screen width: DOCKR 32 (high bit only) at cell 14.
@@ -192,14 +233,14 @@ fire("FWT_EDIT", false)
 reset({})
 settings.beacon = false
 fire("FWT_SETTING", "beacon")
-assert(not beaconFrame.shown, "hidden when beacon off")
+assert(not lineFrame.shown, "hidden when beacon off")
 settings.beacon = true
 settings.touch = false
 fire("FWT_SETTING", "touch")
-assert(not beaconFrame.shown, "hidden when touch off")
+assert(not lineFrame.shown, "hidden when touch off")
 settings.touch = true
 fire("FWT_SETTING", "touch")
-assert(beaconFrame.shown, "shown again")
+assert(lineFrame.shown, "shown again")
 
 -- UIHOVER is picked up by the 0.03 s sampler without any event.
 reset({})
@@ -241,7 +282,7 @@ end
 -- The last alert (CONFIRM_SUMMON, kind 3) stays in bits 17-18. A refresh never re-anchors, and recolours only the cells whose value changed.
 local function counts(field)
 	local total = 0
-	for _, t in ipairs(beaconFrame.textures) do total = total + (t[field] or 0) end
+	for _, t in ipairs(lineFrame.textures) do total = total + (t[field] or 0) end
 
 	return total
 end
@@ -253,17 +294,75 @@ assert(counts("points") == points and counts("colours") == colours, "an unchange
 live.cursor = "item"
 check("cursor item", { 0, 9, 17, 18 })
 assert(counts("points") == points, "a state change does not re-anchor")
-assert(counts("colours") == colours + 2, "only the cursor cell and the parity cell are recoloured")
+assert(counts("colours") - colours <= 7, "only the cursor's pixel and the checksum's are recoloured")
 reset({})
 check("cursor gone", { 0, 17, 18 })
 
--- The display or UI scale changing (FWT_SCREEN) re-lays the strip at the new pixel size; the bits stay the same.
-screenHeight = 1440
+-- ---- one pixel ----
+-- What the line looks like now: exactly one pixel of the picture high, on the bottom edge, from the left to the right one.
+local function onePixel(what)
+	local px = 768 / screenHeight
+	assert(math.abs(lineFrame.h / px - 1) < 1e-9, what .. ": one pixel high")
+	assert(not lineFrame.parent and lineFrame.strata == "TOOLTIP" and lineFrame.mouse == false, what .. ": above the windows, off the mouse")
+	local corners = 0
+	for point, a in pairs(lineFrame.anchors) do
+		assert((point == "BOTTOMLEFT" or point == "BOTTOMRIGHT") and a.to == nil and a.relPoint == point and a.x == 0 and a.y == 0, what .. ": on the bottom edge")
+		corners = corners + 1
+	end
+	assert(corners == 2, what .. ": full width")
+
+	local grounds = 0
+	for _, t in ipairs(lineFrame.textures) do
+		assert(t.snap == false and t.bias == 0, what .. ": no snapping of the game's own")
+		for _, c in ipairs({ t.r, t.g, t.b }) do assert(c == 0 or math.abs(c * 255 - 16) < 1e-9, what .. ": dark") end
+		if t.all then
+			assert(t.all == lineFrame and t.r + t.g + t.b == 0, what .. ": black ground, no larger than the line")
+			grounds = grounds + 1
+		else
+			assert(math.abs(t.w / px - 1) < 1e-9 and math.abs(t.h / px - 1) < 1e-9 and t.x / px < screenWidth, what .. ": a pixel is one pixel, inside the picture")
+		end
+	end
+	assert(grounds == 1, what .. ": one ground")
+	for _, f in ipairs(frames) do assert(f == lineFrame or not f.name and #f.textures == 0, what .. ": no other signal frame and no cover") end
+end
+
+-- The pictures ForeverGo makes, lying and upright, from the smallest to a tablet's native one.
+local SIZES = { { 960, 540 }, { 1280, 720 }, { 1414, 652 }, { 1766, 816 }, { 1920, 1080 }, { 2354, 1088 }, { 2400, 1080 }, { 3120, 1440 }, { 3840, 2160 } }
+local function everySize(what)
+	for _, size in ipairs(SIZES) do
+		for _, upright in ipairs({ false, true }) do
+			screenWidth, screenHeight = size[upright and 2 or 1], size[upright and 1 or 2]
+			for _, scale in ipairs({ 0.4, 0.64, 0.9, 1, 1.5 }) do
+				function UIParent:GetEffectiveScale() return scale end
+				fire("FWT_SCREEN")
+				onePixel(("%s, %d x %d at UI scale %s"):format(what, screenWidth, screenHeight, scale))
+			end
+			assert(decode() == expect({ 0, 17, 18 }), "the same bits in every size")
+		end
+	end
+end
+everySize("log off")
+local before = #frames
+local log = ns.LineCells(58, 320)
+log({ 7, 1, 2 })
+assert(#frames == before, "the log has no frame of its own")
+everySize("log on")
+local all = pixels()
+for at = 0, 377 do assert(all[at], "pixel " .. at) end
+assert(all[378] == nil and all[0].r + all[0].g + all[0].b == 0 and all[1].r == all[58].r and all[1].g == all[58].g and all[1].b == all[58].b and all[1].r > 0)
+
+-- The line stays for whoever still uses it.
+settings.beacon = false
+fire("FWT_SETTING", "beacon")
+assert(lineFrame.shown and message() == nil, "beacon off, log on: the line is there without a message")
+log(nil)
+assert(not lineFrame.shown, "nobody left")
+settings.beacon = true
+fire("FWT_SETTING", "beacon")
+assert(lineFrame.shown and decode() == expect({ 0, 17, 18 }))
+screenWidth, screenHeight = 1920, 1080
+function UIParent:GetEffectiveScale() return 1 end
 fire("FWT_SCREEN")
-local px2 = 768 / 1440
-assert(counts("points") == points + 31, "FWT_SCREEN re-anchors every cell once")
-assert(math.abs(beaconFrame.w - 124 * px2) < 1e-9 and math.abs(beaconFrame.textures[31].x - 120 * px2) < 1e-9, "strip resized to the new pixel")
-assert(decode() == expect({ 0, 17, 18 }), "bits unchanged by a screen change")
 
 -- Hub open (bit 20): Open and Close repaint on their own. On the left its right edge (416 of 1664 -> DOCKR 16, bit 11)
 -- joins the dock value; on the right it doesn't.
@@ -312,77 +411,46 @@ UnitExists = function() return false end
 check("no Context, nothing", { 0, 17, 18 })
 UnitExists = nil
 
--- Strip v2: the encoder matches the shared fixture an independent Python encoder wrote (BeaconV2Test reads the same file).
-local function hex(str)
-	local out = {}
-	if str ~= "-" then for byte in str:gmatch("%x%x") do out[#out + 1] = tonumber(byte, 16) end end
-
-	return out
-end
-local unpack = unpack or table.unpack
+-- The encoder matches the shared fixture an independent Python encoder wrote (BeaconLineTest reads the same file).
 local fixtures = 0
-for line in io.lines("app/src/test/lua/beacon_v2_fixture.txt") do
-	if not line:find("^#") then
-		local fields = {}
-		for field in line:gmatch("%S+") do fields[#fields + 1] = field end
-		local frameSeq, bytes, count = tonumber(fields[1]), hex(fields[2]), #fields - 2
-		for index = 0, count - 1 do
-			local slice = {}
-			for n = 1, 12 do slice[n] = bytes[index * 12 + n] end
-			local got = table.concat(ns.BeaconV2.Cells(frameSeq, index, count, slice))
-			assert(got == fields[3 + index], "fixture seq " .. frameSeq .. " chunk " .. index .. ": " .. got)
-		end
+for row in io.lines("app/src/test/lua/beacon_line_fixture.txt") do
+	local state, up, ui, want = row:match("^(%x+) ([01]) (%S+) (%d+)$")
+	if state then
+		local bits, bytes = {}, {}
+		for n = 0, 24 do bits[n] = math.floor(tonumber(state, 16) / 2 ^ n) % 2 end
+		for byte in ui:gmatch("%x%x") do bytes[#bytes + 1] = tonumber(byte, 16) end
+		local got = table.concat(ns.BeaconCells(bits, up == "1", bytes)):gsub("%.0", "")
+		assert(got == want, "fixture " .. state .. ": " .. got)
 		fixtures = fixtures + 1
 	end
 end
-assert(fixtures == 5, "all fixture rows read")
+assert(fixtures == 6, "all fixture rows read")
 
--- Mirrors BeaconV2.decode: 48 digits -> 18 bytes; magic, version and Fletcher-16 must hold, else nil.
-local function v2decode(digits)
-	local bits = {}
-	for i = 1, #digits do
-		local v = digits[i]
-		bits[#bits + 1], bits[#bits + 2], bits[#bits + 3] = math.floor(v / 4), math.floor(v / 2) % 2, v % 2
-	end
-	local bytes = {}
-	for n = 0, 17 do
-		local x = 0
-		for k = 1, 8 do x = x * 2 + bits[n * 8 + k] end
-		bytes[n + 1] = x
-	end
-	local a, b = 0, 0
-	for n = 1, 16 do a = (a + bytes[n]) % 255; b = (b + a) % 255 end
-	if bytes[1] ~= 0x47 or bytes[2] ~= 2 or bytes[17] ~= b or bytes[18] ~= a then return nil end
-
-	return { seq = bytes[3], index = math.floor(bytes[4] / 16), count = bytes[4] % 16, payload = { unpack(bytes, 5, 16) } }
-end
-local function strip()
-	local digits = {}
-	for i, t in ipairs(stripFrame.textures) do digits[i] = t.v * 4 + t.g * 2 + t.b end
-
-	return digits
-end
 local function u16(p, at) return (p[at] * 256 + p[at + 1]) / 65535 end
 
-assert(#stripFrame.textures == 48, "48 strip cells")
-assert(math.abs(stripFrame.x - 124 * 768 / 1440) < 1e-9 and math.abs(stripFrame.w - 192 * 768 / 1440) < 1e-9, "strip: 192 px right after the 124 px of v1")
-
--- A corrupted cell is rejected by the checksum, for every cell of the frame.
+-- A wrong pixel is rejected by the checksum, for every pixel of the message.
 reset({})
-fire("FWT_SETTING", "v2")
-local good = strip()
-assert(v2decode(good), "painted strip decodes")
-for i = 1, 48 do
+fire("FWT_SETTING", "line")
+local good = digits()
+for i = 1, 56 do
 	local bad = { unpack(good) }
 	bad[i] = (bad[i] + 1) % 8
-	assert(v2decode(bad) == nil, "flipped cell " .. i .. " is rejected")
+	assert(message(bad) == nil, "a wrong pixel " .. i .. " is rejected")
 end
 
--- Idle: no flags, one chunk. The same state again keeps seq; a change moves it on.
-local idle = v2decode(strip())
-assert(idle.payload[1] == 0 and idle.index == 0 and idle.count == 1, "idle payload")
-fire("FWT_SETTING", "v2")
-assert(v2decode(strip()).seq == idle.seq, "unchanged message keeps seq")
+-- Idle: the interface is up, no flags. A press repaints at once, in the same call.
+local idle = message()
+assert(idle.up and idle.payload[1] == 0, "idle payload")
+ns.BeaconPress()
+assert(decode():sub(23, 23) == "1", "a press is on the line when the call returns")
+ns.BeaconPress()
+ns.BeaconError()
+assert(decode():sub(24, 24) == "1", "so is an error")
+ns.BeaconError()
+ns.BeaconStrong()
+assert(message().payload[1] == 32, "and the strong one")
+ns.BeaconStrong()
+assert(message().payload[1] == 0)
 
 -- Focused edit box: flag 2 plus its rect as screen fractions, y from the top.
 local box = {
@@ -391,87 +459,84 @@ local box = {
 	GetEffectiveScale = function() return 1 end,
 }
 reset({ keyFocus = box })
-fire("FWT_SETTING", "v2")
-local typed = v2decode(strip())
-assert(typed.seq == (idle.seq + 1) % 256, "seq moves on with the message")
+fire("FWT_SETTING", "line")
+local typed = message()
 local p = typed.payload
 assert(p[1] == 2, "rect flag")
 local close = function(got, want) return math.abs(got - want) < 1 / 65535 end
 assert(close(u16(p, 2), 0.05) and close(u16(p, 4), 0.87) and close(u16(p, 6), 0.3) and close(u16(p, 8), 0.9), "rect fractions")
-assert(decode():sub(4, 4) == "1", "v1 TYPING bit still set")
+assert(decode():sub(4, 4) == "1", "TYPING bit still set")
 reset({})
-fire("FWT_SETTING", "v2")
-assert(v2decode(strip()).payload[1] == 0, "rect gone when focus goes")
+fire("FWT_SETTING", "line")
+assert(message().payload[1] == 0, "rect gone when focus goes")
 
--- Quick Options: 0 until the first tap, one more per tap whatever else the strip says, 255 goes round to 1 and never to "none".
+-- Quick Options: 0 until the first tap, one more per tap whatever else the line says, 255 goes round to 1 and never to "none".
 -- An app that doesn't know byte 10 reads the same flags and rect.
 assert(idle.payload[10] == 0, "a UI load starts at no taps")
 ns.BeaconMenu()
-assert(v2decode(strip()).payload[10] == 1 and v2decode(strip()).payload[1] == 0, "one tap, no other flag")
+assert(message().payload[10] == 1 and message().payload[1] == 0, "one tap, no other flag")
 live.combat = true
-fire("FWT_SETTING", "v2")
-assert(v2decode(strip()).payload[10] == 1, "a repaint counts nothing")
+fire("FWT_SETTING", "line")
+assert(message().payload[10] == 1, "a repaint counts nothing")
 reset({ keyFocus = box })
 ns.BeaconMenu()
-local tapped = v2decode(strip())
-assert(tapped.payload[10] == 2 and tapped.payload[1] == 2 and tapped.count == 1, "counted beside a focused field")
+local tapped = message()
+assert(tapped.payload[10] == 2 and tapped.payload[1] == 2, "counted beside a focused field")
 for _ = 3, 255 do ns.BeaconMenu() end
-assert(v2decode(strip()).payload[10] == 255)
+assert(message().payload[10] == 255)
 ns.BeaconMenu()
-assert(v2decode(strip()).payload[10] == 1, "round to 1")
+assert(message().payload[10] == 1, "round to 1")
 reset({})
 
 -- One live hit rectangle, including trimmed corners, regardless of the old saved Android position.
 ns.Wheel = { Shown = function() return true end, main = box, mainInsets = { left = 10, right = 12, top = 3, bottom = 4 } }
 fire("FWT_SETTING", "wheel")
-local use = v2decode(strip())
-assert(use.count == 1 and use.payload[1] == 4)
+local use = message()
+assert(use.payload[1] == 4)
 assert(close(u16(use.payload, 2), 106 / 1920) and close(u16(use.payload, 6), 564 / 1920))
 assert(close(u16(use.payload, 4), 1 - 137.4 / 1080) and close(u16(use.payload, 8), 1 - 112 / 1080))
 reset({ keyFocus = box })
 fire("FWT_SETTING", "wheel")
-assert(v2decode(strip()).payload[1] == 2, "typing has priority")
+assert(message().payload[1] == 2, "typing has priority")
 reset({})
 ns.Wheel.Shown = function() return false end
 fire("FWT_SETTING", "wheel")
-assert(v2decode(strip()).payload[1] == 0, "hidden wheel has no Use area")
+assert(message().payload[1] == 0, "hidden wheel has no Use area")
 ns.Wheel = nil
 
--- Movie: UIParent hides, the strip has no parent and keeps ticking. Escape's "skip?" dialog clears the flag so the next tap
+-- Movie: UIParent hides, the line and its watcher have no parent and go on. Escape's "skip?" dialog clears the flag so the next tap
 -- reaches its buttons; the OnUpdate stops once the movie frame is gone.
 _G.MovieFrame = newFrame("MovieFrame")
 MovieFrame.CloseDialog = newFrame()
 MovieFrame.CloseDialog.shown = false
 fire("PLAY_MOVIE")
-assert(stripFrame.scripts.OnUpdate, "watching while a movie is up")
-stripFrame.scripts.OnUpdate(stripFrame, 0.03)
-assert(v2decode(strip()).payload[1] == 1, "movie flag")
+assert(watcher.scripts.OnUpdate, "watching while a movie is up")
+watcher.scripts.OnUpdate(watcher, 0.03)
+assert(message().payload[1] == 1, "movie flag")
 MovieFrame.CloseDialog.shown = true
-stripFrame.scripts.OnUpdate(stripFrame, 0.03)
-assert(v2decode(strip()).payload[1] == 0, "skip dialog up: no movie flag")
+watcher.scripts.OnUpdate(watcher, 0.03)
+assert(message().payload[1] == 0, "skip dialog up: no movie flag")
 MovieFrame.shown = false
 fire("STOP_MOVIE")
-stripFrame.scripts.OnUpdate(stripFrame, 0.03)
-assert(v2decode(strip()).payload[1] == 0 and stripFrame.scripts.OnUpdate == nil, "movie gone, OnUpdate off")
+watcher.scripts.OnUpdate(watcher, 0.03)
+assert(message().payload[1] == 0 and watcher.scripts.OnUpdate == nil, "movie gone, OnUpdate off")
 
 _G.CinematicFrame = newFrame("CinematicFrame")
 CinematicFrame.closeDialog = newFrame()
 CinematicFrame.closeDialog.shown = false
 fire("CINEMATIC_START")
-stripFrame.scripts.OnUpdate(stripFrame, 0.03)
-assert(v2decode(strip()).payload[1] == 1, "cinematic flag")
+watcher.scripts.OnUpdate(watcher, 0.03)
+assert(message().payload[1] == 1, "cinematic flag")
 CinematicFrame.shown = false
 fire("CINEMATIC_STOP")
-stripFrame.scripts.OnUpdate(stripFrame, 0.03)
-assert(v2decode(strip()).payload[1] == 0 and stripFrame.scripts.OnUpdate == nil, "cinematic over")
+watcher.scripts.OnUpdate(watcher, 0.03)
+assert(message().payload[1] == 0 and watcher.scripts.OnUpdate == nil, "cinematic over")
 
--- Hidden with the beacon setting, like v1.
-settings.beacon = false
-fire("FWT_SETTING", "beacon")
-assert(not stripFrame.shown, "strip hidden when beacon off")
-settings.beacon = true
-fire("FWT_SETTING", "beacon")
-assert(stripFrame.shown, "strip shown again")
+-- The interface off the screen (a movie, Alt-Z): the line stays and says so, and the app reads no state from it.
+interface.scripts.OnHide()
+assert(lineFrame.shown and not message().up, "interface hidden")
+interface.scripts.OnShow()
+assert(message().up, "interface back")
 
 -- Bit 24: the core wants a reload (another mode's addon, or the voice button's Edit Mode saved).
 ns.reloadWanted = true

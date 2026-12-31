@@ -103,6 +103,9 @@ jobs:
           sh tools/wow-session-bridge/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" \
             app/src/main/assets/wow-session-bridge.exe
           sha256sum app/src/main/assets/wow-session-bridge.exe
+          sh tools/wow-screen-size/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" \
+            app/src/main/assets/wow-screen-size.exe
+          sha256sum app/src/main/assets/wow-screen-size.exe
 
       - name: Configure signing and API keys
         env:
@@ -146,7 +149,7 @@ jobs:
           (cd dist && sha256sum "$APK" > "$APK.sha256")
           # Beta 1's updater falls back to this fixed name when the GitHub API is rate limited.
           cp "dist/$APK" dist/WoW-Foreverywhere.apk
-          (cd app/src/main/assets/wow/addons && zip -qr "$GITHUB_WORKSPACE/dist/ForeverGo-addon-$TAG.zip" ForeverGo ForeverGo_Touch ForeverGo_Controller)
+          (cd app/src/main/assets/wow/addons && zip -qr "$GITHUB_WORKSPACE/dist/ForeverGo-addon-$TAG.zip" ForeverGo ForeverGo_Touch ForeverGo_Controller ForeverGo_Fishing)
 
       - name: Attest the downloads
         uses: actions/attest@v4

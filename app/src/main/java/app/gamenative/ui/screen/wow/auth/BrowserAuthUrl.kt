@@ -9,6 +9,8 @@ import java.util.Locale
 internal object BrowserAuthUrl {
     private const val MAX_URL_LENGTH = 16_384
     private const val MAX_TICKET_LENGTH = 2_048
+    private val PAGE_NAME = Regex("[a-z][a-z_-]{0,19}")
+    private val LOCALE = Regex("[a-z]{2}(-[a-z]{2})?", RegexOption.IGNORE_CASE)
     private val navigationDomains = listOf("battle.net", "blizzard.com", "battlenet.com.cn", "blizzard.cn")
 
     // NetEase runs China's Battle.net sign-in. account.battlenet.com.cn/login/ posts to /login/signin/ntes and the
@@ -51,7 +53,7 @@ internal object BrowserAuthUrl {
         belongsTo(host, "battle.net") || belongsTo(host, "battlenet.com.cn")
     } == true
 
-    private fun isBlizzardUrl(value: String): Boolean = httpsHost(value)?.let { host ->
+    fun isBlizzardUrl(value: String): Boolean = httpsHost(value)?.let { host ->
         navigationDomains.any { belongsTo(host, it) }
     } == true
 
@@ -68,9 +70,32 @@ internal object BrowserAuthUrl {
 
     /** Whether [address] is Battle.net's login [step] page (`/login/authenticator`, `/login/en-us/password`, ...). */
     fun isLoginStep(address: String, step: String): Boolean {
-        if (!isBlizzardUrl(address)) return false
-        val segments = parse(address)?.path?.split('/')?.filter { it.isNotEmpty() } ?: return false
-        return segments.size in 2..3 && segments.first() == "login" && segments.last() == step
+        val segments = loginPath(address)
+        return segments.size in 2..3 && segments.last() == step
+    }
+
+    /** The email page has no name of its own: it is `/login` or `/login/en-us`. */
+    fun isEmailOrPasswordStep(address: String): Boolean {
+        val segments = loginPath(address)
+        return segments.size == 1 || (segments.size == 2 && LOCALE.matches(segments.last())) || isLoginStep(address, "password")
+    }
+
+    private fun loginPath(address: String): List<String> {
+        if (!isBlizzardUrl(address)) return emptyList()
+        return parse(address)?.path.orEmpty().split('/').filter { it.isNotEmpty() }.takeIf { it.firstOrNull() == "login" }.orEmpty()
+    }
+
+    fun isCodeStep(address: String) = isLoginStep(address, "authenticator") || isLoginStep(address, "email-otp")
+
+    /** A call below the authenticator step, such as `/login/authenticator/choose/sms` or `/login/en-us/authenticator/status`. */
+    fun isCodeCall(address: String) = isBlizzardUrl(address) && parse(address)?.path.orEmpty().split('/').let { "login" in it && "authenticator" in it.dropLast(1) }
+
+    /** Host and path for the log. Outside Battle.net's own page names, a part of the path can be an ID or a token. */
+    fun logPath(address: String): String {
+        val uri = parse(address) ?: return "an unreadable address"
+        val blizzard = isBlizzardUrl(address)
+        val path = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }.take(6).joinToString("") { "/" + if (blizzard && PAGE_NAME.matches(it)) it else "*" }
+        return uri.host.orEmpty().lowercase(Locale.ROOT) + path.ifEmpty { "/" }
     }
 
     /** Only the main-frame callback may call this. Other URLs, including lookalike hosts, return null. */
@@ -100,7 +125,7 @@ internal object BrowserAuthUrl {
 
     /**
      * The shape of an address the dialog refused, for BrowserLogin.log: its scheme, host, port, whether it has a path,
-     * and the query parameter names. Never values or path segments, which can carry tickets or account details.
+     * and whether it has a query. Never values, names or path segments, which can carry tickets or account details.
      */
     fun describe(value: String): String {
         val uri = try {
@@ -109,10 +134,9 @@ internal object BrowserAuthUrl {
             return "unparsable address (${value.substringBefore(':').take(16).filter { it.isLetterOrDigit() || it in "+-." }}:)"
         }
         if (uri.isOpaque) return "${uri.scheme}: address"
-        val names = uri.rawQuery?.split('&', ';')?.map { it.substringBefore('=').take(32) }?.filter { it.isNotEmpty() }.orEmpty()
         val path = if (uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") "no path" else "a path"
         return "${uri.scheme}://${uri.host?.lowercase(Locale.ROOT)}${if (uri.port >= 0) ":" + uri.port else ""}, $path, " +
-            (if (names.isEmpty()) "no query" else "query names " + names.joinToString(",")) +
+            (if (uri.rawQuery.isNullOrEmpty()) "no query" else "a query") +
             (if (uri.rawFragment != null) ", a fragment" else "")
     }
 

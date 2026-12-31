@@ -60,6 +60,7 @@ local function put(frame, place, point)
 
 	anchor(frame, place)
 end
+api.put = put
 
 -- Top-left (UIParent units) of a w x h rect at a screen place (ns.Element's x, y toward the centre).
 local function screenRect(place, w, h)
@@ -197,7 +198,8 @@ local function applyQuick(i, place)
 
 	sizeSlot(button, ns.Dp(api.QuickGrid().slot))
 	anchor(button, place)
-	button:SetShown(ns.On("wheel") and ns.On("quickButtons") and i <= quickCount() and place.visible ~= false)
+	-- With the grid the buttons hold its own actions, which have no place on the fishing mode's screen.
+	button:SetShown(not (ns.Fishing() and ns.char.mode == "grid") and ns.On("wheel") and ns.On("quickButtons") and i <= quickCount() and place.visible ~= false)
 end
 
 local function registerQuick(i)
@@ -224,7 +226,9 @@ end
 function api.SwitchLayout()
 	for i, button in ipairs(quick) do
 		local grid = gridSpot(quickId(i))
-		if grid or button.fgOnGrid then
+		if button.fgOnGrid and ns.Fishing() then
+			applyQuick(i, { visible = false })
+		elseif grid or button.fgOnGrid then
 			ns.Slotless.Set(button, quickList()[i])
 			if grid or not quickRegistered[i] then applyQuick(i, { visible = false }) end
 		end
@@ -264,7 +268,7 @@ end
 
 -- Inverse of a quick-to-wheel move. Put each later entry back at its previous number and preserve its screen position.
 function api.RestoreQuick(i, entry, place)
-	if i < 1 or i > quickCount() + 1 or not place then return false end
+	if i < 1 or i > quickCount() + 1 or not place or ns.Fishing() then return false end
 	local last = ns.AddQuick()
 	if not last then return false end
 	for j = last, i, -1 do
@@ -293,7 +297,7 @@ function ns.RemoveQuick(i)
 	end
 
 	local n = quickCount()
-	if not ns.char or type(i) ~= "number" or i < 1 or i > n or InCombatLockdown() then return false end
+	if not ns.char or type(i) ~= "number" or i < 1 or i > n or InCombatLockdown() or ns.Fishing() then return false end
 
 	local list = quickList()
 	for j = i, n - 1 do
@@ -514,8 +518,8 @@ ns.Element({
 
 -- Shared round-button helpers -----------------------------------------------------------------------------------------
 
-local function roundButton(name, setIcon, template, parent)
-	local button = CreateFrame("Button", name, parent or ns.Secure, template)
+local function roundButton(name, setIcon, template)
+	local button = CreateFrame("Button", name, ns.Secure, template)
 	button.icon = Slot.Skin(button).icon
 	setIcon(button.icon)
 
@@ -647,6 +651,7 @@ api.bags = bags
 -- Scrolling: a vertical drag on the column scrolls it (polled in OnUpdate like Quests.lua's list); a short tap still activates the
 -- button under the finger, a drag of more than RAIL.slop dp scrolls instead and disables the buttons until the finger is up, so
 -- the release does not activate. Out of combat only, which is fine: the rail closes in combat.
+-- Order: hold an entry, then drag it up or down (ns.char.menuOrder, "Order" below); without one, RAIL_IDS.
 -- Combat: the rail lives under a secure parent with the state driver "[combat] hide; show", so it vanishes the moment combat
 -- starts. PLAYER_REGEN_DISABLED marks it closed (ns.railOpen false); the rail frame is hidden after combat (ns.AfterCombat) so it
 -- does not reappear when the driver shows its parent again. Opening is out of combat only, and so is the tap-outside catcher.
@@ -659,7 +664,7 @@ api.bags = bags
 --   Game Menu: ForeverGoGameMenu (below).
 --   Spellbook: no secure action; PostClick opens our touch spellbook (ns.Book, Spellbook.lua). Blizzard's stays on its key.
 --   ForeverGo (the crest): no secure action; PostClick opens the settings hub (ns.Hub.Open, its last page).
---   Quick Options: no secure action; PostClick tells the app through the beacon (ns.BeaconMenu).
+--   Quick Options: no secure action; PostClick tells the app through the beacon (ns.BeaconMenu). Fishing mode: the same (ns.BeaconFishing).
 local EXTRAS = {
 	collections = { id = "collections", frame = "Collections", name = "Collections", icon = [[Interface\Icons\Ability_Mount_RidingHorse]], names = { "CollectionsMicroButton" } },
 	shop = { id = "shop", frame = "Shop", name = "Shop", icon = [[Interface\Icons\INV_Misc_Coin_02]], names = { "StoreMicroButton", "ShopMicroButton" } },
@@ -671,19 +676,54 @@ local CREST = [[Interface\AddOns\ForeverGo\Crest]]
 local FOREVERGO = { id = "forevergo", frame = "ForeverGo", name = "ForeverGo", icon = CREST, names = {} }
 -- The app's Quick Menu, over the game.
 local QUICK_OPTIONS = { id = "quickoptions", frame = "QuickOptions", name = "Quick Options", icon = [[Interface\AddOns\ForeverGo\Art\tab_quickoptions]], glyph = 0.12, names = {} }
-local specs = { forevergo = FOREVERGO, quickoptions = QUICK_OPTIONS }
+-- The app turns the phone, as with its Quick Menu's tile. Only with the setting on, which is the app's too.
+local FISHING = { id = "fishing", frame = "Fishing", name = "Fishing mode", icon = [[Interface\Icons\Trade_Fishing]], names = {} }
+local specs = { forevergo = FOREVERGO, quickoptions = QUICK_OPTIONS, fishing = ns.app.fishing and FISHING or nil }
 for id, spec in pairs(EXTRAS) do specs[id] = spec end
-local NO_BINDING = { forevergo = true, quickoptions = true, spellbook = true }
+local NO_BINDING = { forevergo = true, quickoptions = true, fishing = true, spellbook = true }
 for i = 1, #PANELS do specs[PANELS[i].id] = PANELS[i] end
 local LABELS = { map = "World Map", lfg = "Group Finder" }
 -- dp. top = distance under the top safe edge, bottom = distance over the cog, label = room for the names left of the slot,
--- slop = drag distance that turns a tap into a scroll, bar = scrollbar width, minThumb = its shortest thumb.
+-- slop = drag distance that turns a tap into a scroll, bar = scrollbar width, minThumb = its shortest thumb, edge = how near the
+-- column's ends a dragged entry scrolls it, speed = dp a second right at the end.
 local RAIL = {
-	size = 40, gap = 6, top = 6, bottom = 6, labelGap = 8, label = 150, slop = 8, bar = 4, minThumb = 24,
+	size = 40, gap = 6, top = 6, bottom = 6, labelGap = 8, label = 150, slop = 8, bar = 4, minThumb = 24, edge = 40, speed = 400, dim = 0.5,
 	scrim = 0.45, fade = 0.73, strata = "DIALOG", level = 20,
 }
 local RAIL_IDS = { "gamemenu", "forevergo", "quickoptions", "character", "spellbook", "professions", "talents", "map", "quest", "achievements", "social", "lfg", "guide", "collections", "shop" }
+if ns.app.fishing then table.insert(RAIL_IDS, 4, "fishing") end
 local HIDE_SNIPPET = "control:Hide()"
+local ENTRY_LEVEL = RAIL.level + 5
+
+-- Order ----------------------------------------------------------------------------------------------------------------------
+-- ns.char.menuOrder: every entry's id in the player's order, also those not shown now; nil is the default order. Per character, as
+-- the cog's own place. Read through railOrder only: an id this version does not have is skipped, and one the saved order does not have
+-- (a later version's) stands right after the entry it follows by default.
+local function indexOf(list, id) for i = 1, #list do if list[i] == id then return i end end end
+
+local function railOrder()
+	local saved = ns.char and ns.char.menuOrder
+	local order = {}
+	for _, id in ipairs(type(saved) == "table" and saved or {}) do
+		if specs[id] and not indexOf(order, id) then order[#order + 1] = id end
+	end
+	for i, id in ipairs(RAIL_IDS) do
+		if not indexOf(order, id) then table.insert(order, (indexOf(order, RAIL_IDS[i - 1]) or 0) + 1, id) end
+	end
+
+	return order
+end
+
+local function isDefault(order) return table.concat(order, " ") == table.concat(RAIL_IDS, " ") end
+
+local function saveOrder(order)
+	ns.char.menuOrder = order and not isDefault(order) and order or nil
+	ns.Dirty(true)
+	ns.Fire("FWT_MENU_ORDER")
+end
+
+function api.MenuReordered() return not isDefault(railOrder()) end
+function api.ResetMenuOrder() saveOrder(nil) end
 
 -- The one way into the game menu: the rail's entry and the "Game menu" action (GoActions.lua) click this, a hold on the cog runs
 -- its snippet. MainMenuMicroButton's OnClick returns unless self:IsMouseOver(), never true for a click passed on from a button or a
@@ -697,7 +737,8 @@ gameMenu:SetAttribute("_onclick", [[
 local function tellCombat() if InCombatLockdown() then ns.Print("Game Menu: press Back in combat.") end end
 gameMenu:HookScript("PostClick", tellCombat)
 
-local railParent = CreateFrame("Frame", "ForeverywhereTouchMenuRailParent", ns.Secure, "SecureHandlerStateTemplate")
+-- The fishing layout has a gear too, and hides ns.Secure.
+local railParent = CreateFrame("Frame", "ForeverywhereTouchMenuRailParent", ns.app.fishing and UIParent or ns.Secure, "SecureHandlerStateTemplate")
 railParent:SetAllPoints(UIParent)
 RegisterStateDriver(railParent, "visibility", "[combat] hide; show")
 
@@ -788,6 +829,8 @@ function api.RailScrollTo(y)
 end
 
 local drag, moved = nil, false
+-- The entries on the column now, top to bottom (ids).
+local shownIds = {}
 
 local function setEntriesEnabled(on)
 	for _, button in pairs(railEntries) do button:SetEnabled(on) end
@@ -813,11 +856,103 @@ function api.RailTrack(down, over, y)
 	api.RailScrollTo(drag.from + (y - drag.y))
 end
 
-scroll:SetScript("OnUpdate", function()
+-- Hold, then drag, moves an entry. The hold is the app's right click on a still finger (GestureReducer.kt, as for the quick buttons);
+-- a finger that moves on after it presses the left button, one that lifts leaves the entry (the app parks the cursor). A tap or a swipe
+-- has no right click, so it can't start this. Polled like the scroll, own code only: the entries are disabled from the hold on, so
+-- letting go never activates one.
+-- lift: id, x and y = where it was held, from = its place, top = its distance under the column's top, grab = the finger's under its own
+-- top, on = being dragged.
+local lift
+
+local function cursor()
+	local x, y = GetCursorPosition()
+	local scale = UIParent:GetEffectiveScale()
+	return x / scale, y / scale
+end
+
+local function placeEntries()
+	local step = ns.Dp(RAIL.size + RAIL.gap)
+	for i, id in ipairs(shownIds) do
+		local button = railEntries[id]
+		button:ClearAllPoints()
+		button:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -(lift and lift.id == id and lift.top or (i - 1) * step))
+	end
+end
+
+-- Lets go without a change. In combat the buttons are locked: the next layoutRail sets them right.
+local function endLift()
+	if not lift then return end
+
+	local button = railEntries[lift.id]
+	lift = nil
+	-- A disabled button may miss the release that ends its pressed look.
+	Slot.Press(button, false)
+	for _, entry in pairs(railEntries) do entry:SetAlpha(1) end
 	if InCombatLockdown() then return end
 
-	local _, y = GetCursorPosition()
-	api.RailTrack(IsMouseButtonDown and IsMouseButtonDown("LeftButton") and true or false, scroll:IsMouseOver(), y / UIParent:GetEffectiveScale())
+	button:SetFrameLevel(ENTRY_LEVEL)
+	setEntriesEnabled(true)
+end
+
+local function startLift(id)
+	if InCombatLockdown() or moved then return end
+
+	endLift()
+	local x, y = cursor()
+	local from = indexOf(shownIds, id)
+	local top = (from - 1) * ns.Dp(RAIL.size + RAIL.gap)
+	lift = { id = id, x = x, y = y, from = from, top = top, grab = scroll:GetTop() - y + (scroll:GetVerticalScroll() or 0) - top }
+	for other, entry in pairs(railEntries) do entry:SetAlpha(other == id and 1 or RAIL.dim) end
+	railEntries[id]:SetFrameLevel(ENTRY_LEVEL + 5)
+	setEntriesEnabled(false)
+end
+
+-- Entries that are not shown keep their place in the saved order.
+local function dropLift()
+	local id, from = lift.id, lift.from
+	local at = indexOf(shownIds, id)
+	endLift()
+	placeEntries()
+	if at == from then return end
+
+	local order, after = railOrder(), shownIds[at + 1]
+	table.remove(order, indexOf(order, id))
+	table.insert(order, after and indexOf(order, after) or indexOf(order, shownIds[at - 1]) + 1, id)
+	saveOrder(order)
+end
+
+-- One poll while an entry is held: down = left button down, x and y = the cursor in UIParent units.
+local function trackLift(down, x, y, elapsed)
+	local dp = ns.Dp
+	if not down then
+		if lift.on then return dropLift() end
+		if math.max(math.abs(x - lift.x), math.abs(y - lift.y)) > dp(RAIL.slop) then endLift() end
+		return
+	end
+
+	lift.on = true
+	-- At an end the column scrolls, but not against the finger: an entry picked up there can be dragged away from it.
+	local high, edge = scroll:GetTop(), dp(RAIL.edge)
+	local low = high - railRoom()
+	local up, sink = y > lift.y and (y - high) / edge + 1 or 0, y < lift.y and (low - y) / edge + 1 or 0
+	local pull = math.max(0, math.min(1, sink)) - math.max(0, math.min(1, up))
+	if pull ~= 0 then api.RailScrollTo((scroll:GetVerticalScroll() or 0) + pull * dp(RAIL.speed) * elapsed) end
+
+	local step = dp(RAIL.size + RAIL.gap)
+	lift.top = math.max(0, math.min(high - y + (scroll:GetVerticalScroll() or 0) - lift.grab, (#shownIds - 1) * step))
+	local to = math.floor(lift.top / step + 0.5) + 1
+	table.insert(shownIds, to, table.remove(shownIds, indexOf(shownIds, lift.id)))
+	placeEntries()
+end
+
+scroll:SetScript("OnUpdate", function(_, elapsed)
+	if InCombatLockdown() then return end
+
+	local down = IsMouseButtonDown and IsMouseButtonDown("LeftButton") and true or false
+	local x, y = cursor()
+	if lift then return trackLift(down, x, y, elapsed) end
+
+	api.RailTrack(down, scroll:IsMouseOver(), y)
 end)
 
 -- Mirrors the rail's state: ns.railOpen/menuOpen and FWT_MENU for the HUD.
@@ -835,6 +970,7 @@ rail:SetScript("OnShow", function()
 	scrimFrame:Show()
 end)
 rail:SetScript("OnHide", function()
+	endLift()
 	outside:Hide()
 	scrimFrame:Hide()
 	mirror(false)
@@ -846,6 +982,7 @@ outside:SetScript("OnClick", function()
 	mirror(false)
 end)
 ns.Listen("PLAYER_REGEN_DISABLED", function()
+	endLift()
 	outside:Hide()
 	scrimFrame:Hide()
 	mirror(false)
@@ -867,7 +1004,7 @@ end
 local function makeEntry(spec)
 	local button = CreateFrame("Button", "ForeverywhereTouchRail" .. spec.frame, child, "SecureActionButtonTemplate")
 	button:SetFrameStrata(RAIL.strata)
-	button:SetFrameLevel(RAIL.level + 5)
+	button:SetFrameLevel(ENTRY_LEVEL)
 	button.icon = Slot.Skin(button).icon
 	Slot.Empty(button, spec.glyph ~= nil)
 	button.iconInset = spec.glyph
@@ -881,11 +1018,13 @@ local function makeEntry(spec)
 	local gold = _G.NORMAL_FONT_COLOR
 	if gold and gold.GetRGB then button.text:SetTextColor(gold:GetRGB()) end
 	onRelease(button)
+	button:HookScript("OnMouseDown", function(_, mouse) if mouse == "RightButton" then startLift(spec.id) end end)
 	SecureHandlerWrapScript(button, "OnClick", rail, "return nil, true", HIDE_SNIPPET)
 	button:HookScript("PostClick", function()
 		mirror(false)
 		if spec.id == "forevergo" and ns.Hub then ns.Hub.Open() end
 		if spec.id == "quickoptions" then ns.BeaconMenu() end
+		if spec.id == "fishing" then ns.BeaconFishing() end
 		if spec.id == "spellbook" and ns.Book then ns.Book.Open() end
 	end)
 
@@ -900,14 +1039,19 @@ end
 
 -- Creates what is missing and places every entry. Out of combat only (secure buttons).
 local function layoutRail()
-	local list = {}
-	for _, id in ipairs(RAIL_IDS) do
+	endLift()
+	shownIds = {}
+	for _, id in ipairs(railOrder()) do
 		local spec = specs[id]
 		if not EXTRAS[id] or exists(spec.names) then
 			railEntries[id] = railEntries[id] or makeEntry(spec)
 			if not NO_BINDING[id] then bindSecure(railEntries[id], spec.names, spec.macro) end
 			if id == "character" then paintIcon(railEntries[id].icon, spec) end
-			list[#list + 1] = railEntries[id]
+			if id == "fishing" then
+				railEntries[id].text:SetText(spec.name .. (ns.Fishing() and ": on" or ""))
+				Slot.Selected(railEntries[id], ns.Fishing())
+			end
+			shownIds[#shownIds + 1] = id
 		else
 			if railEntries[id] then railEntries[id]:Hide() end
 		end
@@ -917,7 +1061,7 @@ local function layoutRail()
 	local g, dp = ns.Grid(), ns.Dp
 	local place = ns.Place("menu")
 	local side = dp(MENU_DP) * (place.scale or 1)
-	local _, cogTop = api.placeRect(place, side, side)
+	local cogTop = select(2, api.placeRect(place, side, side))
 	local top, low = g.T + dp(RAIL.top), g.h - g.B
 	local bottom, under = math.min(low, cogTop - dp(RAIL.bottom)), math.max(top, cogTop + side + dp(RAIL.bottom))
 	-- With the cog in the upper half there is more room under it.
@@ -926,15 +1070,16 @@ local function layoutRail()
 	scroll:SetSize(width, bottom - top)
 	scroll:ClearAllPoints()
 	scroll:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -g.R, -top)
-	child:SetSize(width, #list * step - dp(RAIL.gap))
+	child:SetSize(width, #shownIds * step - dp(RAIL.gap))
 	strip:SetWidth(dp(RAIL.bar))
 	strip:ClearAllPoints()
 	strip:SetPoint("TOPLEFT", scroll, "TOPRIGHT", dp(2), 0)
-	for i, button in ipairs(list) do
+	placeEntries()
+	for _, id in ipairs(shownIds) do
+		local button = railEntries[id]
 		button:SetSize(d, d)
+		button:SetFrameLevel(ENTRY_LEVEL)
 		Slot.Size(button, d, button.iconInset)
-		button:ClearAllPoints()
-		button:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -(i - 1) * step)
 		button.text:ClearAllPoints()
 		button.text:SetPoint("RIGHT", button, "LEFT", -dp(RAIL.labelGap), 0)
 		button:Show()
@@ -1113,9 +1258,25 @@ end
 -- save. Edit Mode itself hands places off on Save.
 local function close(a, b) return math.abs((tonumber(a) or 0) - b) < 0.5 end
 local keysSynced = false
+-- The screen's size in dp when the places were read. A phone that is folded while playing changes it: a linked key then sits another
+-- distance from the left edge, which is no move of the key and must not be saved as one.
+local syncedW, syncedH
+
+local function screenDp()
+	local w, h = ns.Screen()
+	local unit = ns.Dp(1)
+
+	return w / unit, h / unit
+end
+
+local function screenMoved()
+	local w, h = screenDp()
+
+	return syncedW ~= nil and (math.abs(w - syncedW) > 1 or math.abs(h - syncedH) > 1)
+end
 
 function api.keyDrift(key, place)
-	if not (keysSynced and place.link) or (ns.EditMode and ns.EditMode.IsOpen()) then return end
+	if not (keysSynced and place.link and ns.ScreenSettled()) or ns.Fishing() or screenMoved() or (ns.EditMode and ns.EditMode.IsOpen()) then return end
 
 	local want = api.keyScreen(key, place)
 	local pending = api.pendingKeys()
@@ -1158,7 +1319,7 @@ for _, entry in ipairs(type(appKeys) == "table" and appKeys or {}) do
 	if name and size and type(entry.point) == "string" then
 		local holder = CreateFrame("Frame", "ForeverywhereTouchKey" .. entry.key, ns.Secure)
 		holder:SetFrameStrata("LOW")
-		local key = { frame = holder, key = entry.key, size = size, h = tonumber(entry.height) or size, app = keyPlace(entry), face = KEY_ICONS[entry.key] and keyFace(holder, KEY_ICONS[entry.key]) }
+		local key = { frame = holder, key = entry.key, entry = entry, size = size, h = tonumber(entry.height) or size, app = keyPlace(entry), face = KEY_ICONS[entry.key] and keyFace(holder, KEY_ICONS[entry.key]) }
 		local default = keyDefault(entry)
 		key.linked = default.link ~= nil
 		if key.linked then linkAdd("key:" .. entry.key) end
@@ -1166,7 +1327,9 @@ for _, entry in ipairs(type(appKeys) == "table" and appKeys or {}) do
 			id = "key:" .. entry.key, name = name, frame = holder, icon = key.face, shape = key.face ~= nil, default = default, link = default.link,
 			minScale = tonumber(entry.minScale) or 0.7, maxScale = tonumber(entry.maxScale) or 1.2,
 			option = entry.key == "STICK" and { key = "stickLock", label = "Lock stick" } or nil,
-			apply = function(place) applyKey(key, place) end, onSave = function(place) api.saveKey(entry.key, api.keyScreen(key, place)) end,
+			apply = function(place) applyKey(key, place) end, onSave = function(place)
+				if not (place.link and (screenMoved() or not ns.ScreenSettled())) then api.saveKey(entry.key, api.keyScreen(key, place)) end
+			end,
 		})
 		keyFrames[#keyFrames + 1] = key
 	end
@@ -1223,7 +1386,8 @@ end
 
 local function syncKeyPlaces()
 	local char = ns.char
-	if not char then return end
+	-- A UI load in the fishing mode: the places are for the screen the player comes back to (syncKeysForScreen).
+	if not char or ns.Fishing() then return end
 
 	local pending = api.pendingKeys()
 	latchMoved = pending and type(pending.LATCH) == "table" and keyPlace(pending.LATCH) or nil
@@ -1239,7 +1403,24 @@ local function syncKeyPlaces()
 		char.layout[key.def.id] = place
 	end
 	keysSynced = true
+	syncedW, syncedH = screenDp()
 end
+
+-- The phone was folded: the app's places again, for the new screen. The stick zone, a share of it, has another size too.
+local function syncKeysForScreen()
+	if ns.Fishing() or not ns.char or not ns.ScreenSettled() or keysSynced and not screenMoved() then return end
+
+	for _, key in ipairs(keyFrames) do
+		key.size = tonumber(key.entry.size) or key.size
+		key.h = tonumber(key.entry.height) or key.size
+	end
+	if ns.EditMode and ns.EditMode.IsOpen() then return end
+
+	syncKeyPlaces()
+	for _, key in ipairs(keyFrames) do ns.Fire("FWT_LAYOUT", key.def.id) end
+end
+ns.Listen("FWT_SCREEN", syncKeysForScreen)
+ns.Listen("FWT_EDIT", function(on) if not on then syncKeysForScreen() end end)
 
 -- Saved places from before the cluster link (screen places) and of removed elements (the chat button, the top shortcut row and
 -- its Game Menu button) go once, with any draft holding them.
@@ -1335,7 +1516,7 @@ end
 
 local function applyStance(place)
 	local forms = api.stanceForms()
-	local d, gap = ns.Dp(STANCE.slot), ns.Grid().gap
+	local d, gap = ns.Dp(STANCE.slot), ns.Fishing() and ns.Dp(ns.FISHING_DP.gap) or ns.Grid().gap
 	local n = #forms
 	local long, vertical = math.max(1, n * d + math.max(0, n - 1) * gap), place.vertical
 	stanceRoot:SetSize(vertical and d or long, vertical and long or d)
@@ -1403,7 +1584,7 @@ local function applyAction(id)
 	local base, icon = own[id], button.icon
 	button:SetAttribute("type", cfg and cfg.kind or base.type)
 	button:SetAttribute("clickbutton", not cfg and base.clickbutton or nil)
-	button:SetAttribute("spell", cfg and ns.Slotless.Castable(cfg.spell, cfg.name) or nil)
+	button:SetAttribute("spell", cfg and ns.Slotless.Castable(cfg) or nil)
 	button:SetAttribute("macro", cfg and cfg.macro and ns.Slotless.Macro(cfg) or nil)
 	button:SetAttribute("macrotext", not cfg and base.macrotext or nil)
 	if cfg then
@@ -1419,6 +1600,8 @@ local function applyAction(id)
 	Slot.Empty(button, not cfg and base.empty)
 	ns.Fire("FWT_LAYOUT", id)
 end
+
+for id, button in pairs(CUSTOM) do button:HookScript("PostClick", function() ns.Slotless.TellGone(button, buttonConfig()[id]) end) end
 
 -- cfg nil puts the button's own action back.
 function api.SetButtonAction(id, cfg)
@@ -1439,6 +1622,13 @@ ns.Listen("FWT_MACROS", function()
 	for id, button in pairs(CUSTOM) do
 		local cfg = buttonConfig()[id]
 		if cfg and cfg.kind == "macro" then button:SetAttribute("macro", ns.Slotless.Macro(cfg)) end
+	end
+end)
+
+ns.Listen("FWT_SPELLS", function()
+	for id, button in pairs(CUSTOM) do
+		local cfg = buttonConfig()[id]
+		if cfg and cfg.kind == "spell" then button:SetAttribute("spell", ns.Slotless.Castable(cfg)) end
 	end
 end)
 

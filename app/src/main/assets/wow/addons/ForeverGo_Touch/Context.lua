@@ -158,13 +158,14 @@ end
 function paint()
 	local main = ns.Wheel.main
 	local quest = Context.QuestStep()
-	paintCaption(quest and quest.caption)
+	local line = not quest and ns.FishingLine and ns.FishingLine()
+	paintCaption(quest and quest.caption or line and line.caption)
 	-- Picking a reward fires no event: look again until the pick is made or the frame closes.
 	if quest and quest.pick and not polling then
 		polling = true
 		C_Timer.After(0.5, poll)
 	end
-	local row = quest and { kind = "quest", icon = quest.icon } or Context.Resolve(Context.Read())
+	local row = quest and { kind = "quest", icon = quest.icon } or line and { kind = "fishing", icon = line.icon } or Context.Resolve(Context.Read())
 	-- With Blizzard's interact behind the button, the app must not lay the Interact key over it (Beacon bit 19 is "interact").
 	if blizzard and row.kind == "interact" then row.kind = "blizzard" end
 	local ok, set = false, false

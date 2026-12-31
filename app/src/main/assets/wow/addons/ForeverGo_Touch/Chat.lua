@@ -39,7 +39,9 @@ end
 
 local function refresh()
 	if not ChatFrame1 or not ns.CanTouch(ChatFrame1) then return end
-	lift(typing and ns.Session() and not editModeOpen())
+	lift(typing and not ns.Fishing() and ns.Session() and not editModeOpen())
+	-- Upright the chat is a panel over the keyboard (Upright.lua).
+	if ns.Fishing() then return end
 	if not ns.On("chatPreview") or typing or editModeOpen() then return unfold() end
 	if folded then return ChatFrame1:SetHeight(foldedHeight()) end
 

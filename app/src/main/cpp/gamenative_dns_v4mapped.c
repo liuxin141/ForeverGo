@@ -17,6 +17,12 @@
  * the behaviour above is unchanged.
  *
  * This shim is preloaded for every bionic launch.
+ *
+ * Gradle does not build it. After a change, build it with the NDK's clang and
+ * commit the library:
+ *   clang --target=aarch64-linux-android26 -O2 -fPIC -shared -s \
+ *       -Wl,-z,max-page-size=16384 gamenative_dns_v4mapped.c -ldl \
+ *       -o ../jniLibs/arm64-v8a/libgamenative_dns_v4mapped.so
  */
 
 #define _GNU_SOURCE
@@ -40,31 +46,54 @@
 
 typedef uint64_t android_net_handle_t;
 
-static int (*android_res_nquery_fn)(android_net_handle_t, const char *, int, int,
-                                    uint32_t);
-static int (*android_res_nresult_fn)(int, int *, uint8_t *, size_t);
-static int (*android_getaddrinfofornetwork_fn)(android_net_handle_t,
-                                               const char *, const char *,
-                                               const struct addrinfo *,
-                                               struct addrinfo **);
+/*
+ * libandroid.so's resolver calls only wrap libnetd_client.so.  Loading
+ * libandroid itself fails inside the game on some Samsung and Xiaomi phones:
+ * its many system dependencies are looked up through LD_LIBRARY_PATH and bind
+ * to Wine image libraries of the same name.  The dependencies of
+ * libnetd_client.so share no name with that image.
+ */
+static int (*res_network_query_fn)(unsigned, const char *, int, int, uint32_t);
+static int (*res_network_result_fn)(int, int *, uint8_t *, size_t);
 static pthread_once_t android_resolver_once = PTHREAD_ONCE_INIT;
 
 static void resolve_android_resolver(void)
 {
-    void *handle = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    void *handle = dlopen("libnetd_client.so", RTLD_NOW | RTLD_LOCAL);
 
     if (!handle)
     {
-        DNS_LOG("dlopen(libandroid.so) failed: %s", dlerror());
+        DNS_LOG("dlopen(libnetd_client.so) failed: %s", dlerror());
         return;
     }
 
-    android_res_nquery_fn = dlsym(handle, "android_res_nquery");
-    android_res_nresult_fn = dlsym(handle, "android_res_nresult");
-    android_getaddrinfofornetwork_fn =
-        dlsym(handle, "android_getaddrinfofornetwork");
-    if (!android_res_nquery_fn || !android_res_nresult_fn)
+    res_network_query_fn = dlsym(handle, "resNetworkQuery");
+    res_network_result_fn = dlsym(handle, "resNetworkResult");
+    if (!res_network_query_fn || !res_network_result_fn)
         DNS_LOG("Android async resolver symbols are unavailable");
+}
+
+/*
+ * Same behaviour as libandroid's versions.  Exported because Wine's dnsapi
+ * looks both up on its own libandroid.so handle and calls them unchecked: when
+ * that dlopen fails, the NULL handle (RTLD_DEFAULT) finds these instead.
+ */
+int android_res_nquery(android_net_handle_t network, const char *dname,
+                       int ns_class, int ns_type, uint32_t flags)
+{
+    pthread_once(&android_resolver_once, resolve_android_resolver);
+    if (!res_network_query_fn) return -ENOSYS;
+    /* A network handle is the netid above a fixed 32-bit tag. */
+    if (network && (uint32_t)network != 0xcafed00d) return -ENONET;
+    return res_network_query_fn((unsigned)(network >> 32), dname, ns_class,
+                                ns_type, flags);
+}
+
+int android_res_nresult(int fd, int *rcode, uint8_t *answer, size_t anslen)
+{
+    pthread_once(&android_resolver_once, resolve_android_resolver);
+    if (!res_network_result_fn) return -ENOSYS;
+    return res_network_result_fn(fd, rcode, answer, anslen);
 }
 
 static int rcode_to_h_errno(int rcode)
@@ -81,7 +110,7 @@ static int rcode_to_h_errno(int rcode)
 /*
  * Wine's dnsapi unixlib calls res_query().  Bionic exposes that legacy API,
  * but it does not reliably carry the Android application network context.
- * Route the query through Android's public asynchronous resolver instead.
+ * Route the query through Android's asynchronous resolver instead.
  */
 int res_query(const char *name, int dns_class, int type,
               unsigned char *answer, int answer_length)
@@ -90,14 +119,14 @@ int res_query(const char *name, int dns_class, int type,
     int fd, poll_result, rcode = 0, result;
 
     pthread_once(&android_resolver_once, resolve_android_resolver);
-    if (!android_res_nquery_fn || !android_res_nresult_fn)
+    if (!res_network_query_fn || !res_network_result_fn)
     {
         h_errno = NO_RECOVERY;
         errno = ENOSYS;
         return -1;
     }
 
-    fd = android_res_nquery_fn(0, name, dns_class, type, 0);
+    fd = android_res_nquery(0, name, dns_class, type, 0);
     if (fd < 0)
     {
         h_errno = TRY_AGAIN;
@@ -125,7 +154,7 @@ int res_query(const char *name, int dns_class, int type,
         return -1;
     }
 
-    result = android_res_nresult_fn(fd, &rcode, answer, (size_t)answer_length);
+    result = android_res_nresult(fd, &rcode, answer, (size_t)answer_length);
     if (result < 0 || rcode)
     {
         h_errno = result < 0 ? TRY_AGAIN : rcode_to_h_errno(rcode);
@@ -169,13 +198,8 @@ static int network_getaddrinfo(const char *node, const char *service,
                                const struct addrinfo *hints,
                                struct addrinfo **result)
 {
-    int ret;
-
-    pthread_once(&android_resolver_once, resolve_android_resolver);
-    if (android_getaddrinfofornetwork_fn)
-        ret = android_getaddrinfofornetwork_fn(0, node, service, hints, result);
-    else
-        ret = next_getaddrinfo(node, service, hints, result);
+    /* What libandroid's android_getaddrinfofornetwork() does for network 0. */
+    int ret = next_getaddrinfo(node, service, hints, result);
 
     if (node && (!hints || !(hints->ai_flags & AI_NUMERICHOST)))
         DNS_LOG("getaddrinfo(%s, family=%d, flags=0x%x) -> %d", node,

@@ -6,8 +6,10 @@ if not ns.app then return end
 local KEYS = {
 	SESSION_TOUCH = "CTRL-SHIFT-;", SESSION_PAD = "CTRL-SHIFT-'", SESSION_DESKTOP = "CTRL-SHIFT-,", RESYNC = "CTRL-SHIFT-.", RELOAD = "CTRL-SHIFT-/",
 	WHEEL_ON = "CTRL-SHIFT-[", WHEEL_OFF = "CTRL-SHIFT-]", OPEN_HUB = "CTRL-SHIFT-\\",
-	DEBUG_ON = "CTRL-SHIFT-=", DEBUG_OFF = "CTRL-SHIFT--", DEBUG_MARK = "CTRL-SHIFT-`",
+	DEBUG_ON = "CTRL-SHIFT-=", DEBUG_OFF = "CTRL-SHIFT--", DEBUG_MARK = "CTRL-SHIFT-`", SCREEN = "CTRL-SHIFT-F5", CHAT = "CTRL-SHIFT-F9",
 }
+-- SCREEN for a game with the fishing mode: a secure button, which can move the buttons in a fight too (Fishing.lua).
+local FISHING_KEYS = { FISH_ON = "CTRL-SHIFT-F6", FISH_OFF = "CTRL-SHIFT-F7" }
 -- Desktop = session off like the pad, but mouse+keyboard interface style. Kind is already restored (Core) before this file runs.
 local function mkb() return ns.Session() or ns.SessionKind() == "desktop" end
 local COMMANDS = {
@@ -27,6 +29,10 @@ local COMMANDS = {
 	DEBUG_ON = function() ns.SetDebug(true) end,
 	DEBUG_OFF = function() ns.SetDebug(false) end,
 	DEBUG_MARK = function() ns.DebugDump("problem marked") end,
+	-- The game's window has the size of the phone's other screen.
+	SCREEN = function() ns.ScreenChanged() end,
+	-- The chat button on the fishing mode's upright screen.
+	CHAT = function() if ns.ToggleChat then ns.ToggleChat() end end,
 }
 
 -- Reload. C_UI.Reload is forbidden to addon code on this client (ADDON_ACTION_FORBIDDEN "Reload()", 2026-12-11), from a key or a
@@ -81,6 +87,8 @@ local function bind()
 	for command, key in pairs(KEYS) do
 		if command == "RELOAD" then SetOverrideBindingClick(ctlOwner, true, key, "ForeverGoReload", "LeftButton") else SetOverrideBindingClick(ctlOwner, true, key, "ForeverywhereTouchCtl", command) end
 	end
+	if not _G.ForeverGoFishingSwap then return end
+	for button, key in pairs(FISHING_KEYS) do SetOverrideBindingClick(ctlOwner, true, key, "ForeverGoFishingSwap", button) end
 end
 
 -- Escape clicks the button named [target] until a call without one. The owner frame never takes the keyboard itself.
@@ -100,6 +108,26 @@ local function setTemp(name, want)
 	pcall(C_CVar.SetTempCVar, name, want)
 end
 
+-- The fishing mode: Interact with Target takes what lies before the player with no target picked, farther out and wider than the client's
+-- gamepad setup (arc 1, 20 yards), which a long cast can miss. Over it the game draws its own icon, twice as large as in that setup. Without the temp value the player's own one
+-- is back.
+local FISHING_CVARS = {
+	SoftTargetInteract = "3", SoftTargetInteractArc = "2", SoftTargetInteractRange = "40", SoftTargetIconInteract = "1", SoftTargetIconGameObject = "1", SoftTargetNameplateSize = "40",
+}
+function ns.FishingFeel(on)
+	if not (GetCVar and C_CVar and C_CVar.SetTempCVar and C_CVar.RemoveTempCVar) or on == ns.fishingFeel then return end
+
+	ns.fishingFeel = on
+	for name, want in pairs(FISHING_CVARS) do
+		if on then setTemp(name, want) else pcall(C_CVar.RemoveTempCVar, name) end
+	end
+end
+
+-- One of the game's volumes while the fishing mode is up (ForeverGo_Fishing/Sound.lua); without want the player's own one is back.
+function ns.FishingVolume(name, want)
+	if want then pcall(C_CVar.SetTempCVar, name, want) else pcall(C_CVar.RemoveTempCVar, name) end
+end
+
 -- Runtime pad/touch handoff. Set only when the value differs. pcall: an unknown CVar must not break the session switch.
 -- Camera Following Style: touch wants "never" so the camera only turns on a drag; with a pad the left stick should swing it in
 -- behind the character like Blizzard's controller default ("smart": only while moving). Click-to-move has a style of its own.
@@ -110,8 +138,11 @@ local function setFollow()
 	setTemp("cameraSmoothTrackingStyle", "0")
 end
 
--- A style written after FWT_READY leaves this load's UI built for the other style (the gamepad UI comes up tainted), so it asks
--- for a reload (ns.styleWritten). Plain SetCVar, not temp: the reload must find the new value, or it would write and ask again.
+-- A style written here leaves this load's UI built for the other style (the gamepad UI comes up tainted), so it asks for a reload
+-- (ns.styleWritten). Also at FWT_READY: a mode chosen while the UI was loading comes in with the style of the one before, and the
+-- controller's action bar then stayed on the touch screen. A style that is wrong again after the reload it asked for does not hold,
+-- and asks no second time (char.styleAsked). Plain SetCVar, not temp: the reload must find the new value, or it would write and ask
+-- again.
 -- The app rewrites Config.wtf for the mode at every launch, so a saved value never outlives the session.
 local styleReady
 
@@ -124,12 +155,17 @@ local function setStyle(live)
 	local types = Enum and Enum.InputDeviceInterfaceType
 	local want = tostring(mouse and (types and types.Mkb or 0) or (types and types.Gamepad or 1))
 	local have = GetCVar("InputDeviceInterfaceStyle")
-	if tostring(have) == want then return end
+	local char = ns.char or {}
+	if tostring(have) == want then
+		if not live then char.styleAsked = nil end
+		return
+	end
 
 	if ns.debugOn then ns.DebugCVar("InputDeviceInterfaceStyle") end
 	pcall(SetCVar, "InputDeviceInterfaceStyle", want)
-	if not live then return end
+	if not live and char.styleAsked == want then return end
 
+	char.styleAsked = not live and want or nil
 	ns.styleWritten = true
 	ns.UpdateReload()
 end
@@ -145,8 +181,8 @@ ns.Listen("FWT_ENABLED", function(on)
 			ns.Secure:SetShown(on)
 		end)
 	end
-	local live = styleReady
-	ns.AfterCombat("style", function() setStyle(live) end)
+	-- Before FWT_READY it is a guess, which the one below settles.
+	if styleReady then ns.AfterCombat("style", function() setStyle(true) end) end
 	ns.AfterCombat("follow", setFollow)
 end)
 

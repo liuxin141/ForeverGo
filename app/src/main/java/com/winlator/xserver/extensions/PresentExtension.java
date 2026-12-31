@@ -12,7 +12,6 @@ import com.winlator.renderer.XServerRenderer;
 import com.winlator.xconnector.XInputStream;
 import com.winlator.xconnector.XOutputStream;
 import com.winlator.xconnector.XStreamLock;
-import com.winlator.xenvironment.components.VortekRendererComponent;
 import com.winlator.xserver.Bitmask;
 import com.winlator.xserver.Drawable;
 import com.winlator.xserver.Pixmap;
@@ -85,6 +84,52 @@ public class PresentExtension implements Extension {
                     java.util.Comparator.comparingLong(p -> p.targetNs));
 
     private static final long FIRE_EARLY_NS = 700_000L; // 0.7 ms
+
+    /**
+     * Dev trial, off after every app start: a limit that fits the screen counts in its refreshes. 1 / limit is never quite a
+     * whole number of them, so the releases drift against the screen and now and then a frame stays a refresh longer or shorter.
+     * The idea is xdelmo's, for DroidDeck: https://github.com/Droid-Deck/DroidDeck/pull/5107
+     */
+    private static volatile boolean refreshSteps = false;
+    private static final double FITS = 0.01;
+    private static final long PLAYING_NS = 100_000_000L;
+    private static final long FRESH_VSYNC_NS = 1_000_000_000L;
+    private final RefreshMeter refreshMeter = new RefreshMeter();
+    private volatile long lastPresentNs = 0L;
+    private volatile boolean chained = false;
+
+    public static boolean isRefreshSteps() { return refreshSteps; }
+
+    public static void setRefreshSteps(boolean on) { refreshSteps = on; }
+
+    public int getFrameRateLimit() { return frameRateLimit; }
+
+    /** How many refreshes one frame lasts at this limit, or 0 when that isn't a whole number, give or take 1 %. */
+    public static long refreshesPerFrame(int fps, long refreshNs) {
+        if (fps <= 0 || refreshNs <= 0) return 0;
+        double exact = 1_000_000_000.0 / fps / refreshNs;
+        long whole = Math.round(exact);
+        return whole > 0 && Math.abs(exact - whole) <= whole * FITS ? whole : 0;
+    }
+
+    /** The screen's real refresh time, from the times of vsyncs that follow each other. The mode's own rate is only nominal. */
+    static final class RefreshMeter {
+        private static final int ENOUGH = 8;
+        private static final int MOST = 240;
+        private long sumNs = 0;
+        private int count = 0;
+        volatile long refreshNs = 0;
+
+        void add(long gapNs) {
+            if (gapNs < 3_000_000L || gapNs > 50_000_000L) return;
+            // A missed vsync, or another refresh rate. Only the second one goes on like this.
+            if (count > 0 && Math.abs(gapNs - sumNs / count) > sumNs / count / 50) { sumNs = 0; count = 0; }
+            sumNs += gapNs;
+            count++;
+            if (count >= ENOUGH) refreshNs = sumNs / count;
+            if (count == MOST) { sumNs /= 2; count /= 2; }
+        }
+    }
 
     public void setFrameRateLimit(int limit) {
         int next = Math.max(0, limit);
@@ -201,9 +246,11 @@ public class PresentExtension implements Extension {
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private final android.view.Choreographer.FrameCallback vsyncCallback = frameTimeNs -> {
         choreographerPosted.set(false);
+        if (refreshSteps && chained) refreshMeter.add(frameTimeNs - lastVsyncNs);
         lastVsyncNs = frameTimeNs;
         releaseDue(frameTimeNs);
-        if (!vsyncQueue.isEmpty()) postChoreographerCallback();
+        // The meter needs vsyncs in a row, also from a game that leaves the queue empty in between.
+        if (!vsyncQueue.isEmpty() || (refreshSteps && frameTimeNs - lastPresentNs < PLAYING_NS)) postChoreographerCallback(true);
     };
 
     // Android may send no vsync while the screen is off or the app is in the background. The game would wait for its
@@ -238,9 +285,10 @@ public class PresentExtension implements Extension {
         }
     }
 
-    private void postChoreographerCallback() {
+    private void postChoreographerCallback(boolean fromVsync) {
         android.view.Choreographer ch = choreographer;
         if (ch == null || !choreographerPosted.compareAndSet(false, true)) return;
+        chained = fromVsync;
         ch.postFrameCallback(vsyncCallback);
     }
 
@@ -263,6 +311,13 @@ public class PresentExtension implements Extension {
         return prevNextIdleNs + frameNs;
     }
 
+    /** The same in steps of whole refreshes, put on the last vsync's grid so that no error adds up. {@code refreshNs} 0 is the plain step. */
+    static long computeNextIdleNs(long prevNextIdleNs, long nowNs, long lastVsyncNs, long frameNs, long refreshNs) {
+        long next = computeNextIdleNs(prevNextIdleNs, nowNs, lastVsyncNs, frameNs);
+        if (refreshNs <= 0 || lastVsyncNs <= 0 || Math.abs(nowNs - lastVsyncNs) > FRESH_VSYNC_NS) return next;
+        return lastVsyncNs + Math.round((double)(next - lastVsyncNs) / refreshNs) * refreshNs;
+    }
+
     private void scheduleIdleNotify(Window window, Pixmap pixmap, int serial,
                                     int idleFence, int targetFps, VulkanRenderer renderer) {
         if (closed) return;
@@ -271,11 +326,14 @@ public class PresentExtension implements Extension {
             return;
         }
 
-        final long frameNs = 1_000_000_000L / targetFps;
         long now = System.nanoTime();
+        lastPresentNs = now;
+        final long refreshNs = refreshSteps ? refreshMeter.refreshNs : 0;
+        final long refreshes = refreshesPerFrame(targetFps, refreshNs);
+        final long frameNs = refreshes > 0 ? refreshes * refreshNs : 1_000_000_000L / targetFps;
 
         WindowTiming wt = windowTimings.computeIfAbsent(window.id, k -> new WindowTiming());
-        wt.nextIdleNs = computeNextIdleNs(wt.nextIdleNs, now, lastVsyncNs, frameNs);
+        wt.nextIdleNs = computeNextIdleNs(wt.nextIdleNs, now, lastVsyncNs, frameNs, refreshes > 0 ? refreshNs : 0);
         long fireTime = wt.nextIdleNs - FIRE_EARLY_NS;
 
         android.view.Choreographer ch = tryGetChoreographer(renderer);
@@ -288,7 +346,7 @@ public class PresentExtension implements Extension {
                 }
             }
             vsyncQueue.offer(new PendingIdle(window, pixmap, serial, idleFence, fireTime, 0));
-            postChoreographerCallback();
+            postChoreographerCallback(false);
             postVsyncCheck();
         } else {
             if (eagerIdleRelease) {
@@ -452,13 +510,16 @@ public class PresentExtension implements Extension {
         if (GPUImage.isSupported() && !mask.isEmpty()) {
             Drawable content = window.getContent();
             final Texture oldTexture = content.getTexture();
-            if (oldTexture != null && !(oldTexture instanceof GPUImage)) {
-                XServerRenderer r = client.xServer.getRenderer();
-                if (r != null)
-                    r.getRendererView().queueEvent(() -> VortekRendererComponent.destroyTexture(oldTexture));
+            if (!(oldTexture instanceof GPUImage)) {
+                GPUImage newTexture = new GPUImage(content.width, content.height);
+                // Without a new buffer the window keeps its texture and pixels.
+                if (newTexture.getVirtualData() != null) {
+                    content.setTexture(newTexture);
+                    XServerRenderer r = client.xServer.getRenderer();
+                    if (oldTexture != null && r != null)
+                        r.getRendererView().queueEvent(oldTexture::destroy);
+                }
             }
-            if (!(content.getTexture() instanceof GPUImage))
-                content.setTexture(new GPUImage(content.width, content.height));
         }
 
         synchronized (events) {

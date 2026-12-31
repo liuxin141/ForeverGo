@@ -67,6 +67,21 @@ ns.Fire("CURSOR_CHANGED")
 assert(casts(5) == 900 and ns.char.grid.sets[1][5].id == 900 and buttons[5].alpha == 1, "the drop is stored")
 assert(Bar.CanUndo() and Bar.Undo() and ns.char.grid.sets[1][5] == nil and casts(5) == nil and buttons[5].mouse == false, "undo")
 
+-- A talent's version of a spell (issue #54) casts the spell it replaced, on every page, also when the client knows it only later.
+local saved, client = ns.char.grid.sets, C_Spell
+local one, five = saved[1][1], saved[5][1]
+saved[1][1], saved[5][1] = spell(1238640), spell(1238640)
+Bar.Load()
+assert(casts(1) == 1238640)
+C_Spell = setmetatable({ GetBaseSpell = function(id) return id == 1238640 and 2645 or id end, GetSpellSubtext = function() return "" end }, { __index = client })
+ns.Fire("SPELLS_CHANGED")
+assert(casts(1) == 2645 and buttons[1].fgEntry.id == 1238640, "the button on show")
+page(2)
+assert(casts(1) == 2645, "the other page")
+page(1)
+C_Spell, saved[1][1], saved[5][1] = client, one, five
+Bar.Load()
+
 -- Combat: pages, stances and swipes run in the secure scripts. Nothing is blocked.
 world.fight(true)
 world.click(Bar.pager)

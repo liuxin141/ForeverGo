@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">Usuwanie kopii…</string>
     <string name="fw_storage_delete_failed">Nie udało się usunąć kopii: %1$s</string>
     <string name="fw_storage_needs_access">Kopiowanie do lub z pamięci współdzielonej wymaga „Dostępu do wszystkich plików”. Jeśli gra trafi do pamięci aplikacji, możesz go potem wyłączyć.</string>
+    <string name="fw_drive_needs_restart">Android pozwoli ForeverGo korzystać z tego dysku USB dopiero po ponownym uruchomieniu ForeverGo.</string>
+    <string name="fw_restart_app">Uruchom ForeverGo ponownie</string>
     <string name="fw_storage_blocked_game">Najpierw zamknij grę.</string>
     <string name="fw_storage_blocked_download">Najpierw dokończ lub anuluj pobieranie.</string>
     <string name="fw_storage_blocked_busy">Poczekaj, aż ForeverGo skończy to, co robi.</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">Dodany przez Ciebie</string>
     <string name="fw_driver_note_newer">Nowszy</string>
     <string name="fw_driver_note_newest">Najnowszy</string>
+    <string name="fw_driver_note_untested">Jeszcze nietestowany</string>
     <string name="fw_wrapper_tip">Łączy grę ze sterownikiem</string>
     <string name="fw_fine_tuning">Dostrajanie</string>
     <string name="fw_fine_tuning_changed">Zmienione: %1$d</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">Pokaż wskazówki</string>
     <string name="fw_set_next_play">Zapisane na następne Graj</string>
     <string name="fw_set_play_with">Graj za pomocą</string>
+    <string name="fw_set_extra_modes">Dodatkowe tryby</string>
     <string name="fw_set_play_with_tip">Auto przełącza, gdy podłączysz kontroler</string>
     <string name="fw_set_touch_controls_tip">Drążek, przyciski i rozmiary</string>
     <string name="fw_set_touch_ui">Okna gry i HUD wygodne w dotyku</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">Otwiera GitHub</string>
     <string name="fw_set_credits">Autorzy i licencje</string>
     <string name="fw_set_credits_tip">Projekty, na których opiera się ForeverGo</string>
+    <string name="fw_set_license_texts">Teksty licencji</string>
 </resources>

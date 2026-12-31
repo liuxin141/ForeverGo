@@ -2,10 +2,10 @@ local ns = ForeverGoUI
 if not (ns and ns.app) then return end
 -- Slot-free action buttons: a SecureActionButtonTemplate button driven by attributes set from our own entry, never an action
 -- slot, so nothing the desktop or controller bars hold can show up on ours, and ours never land on theirs.
--- entry (plain, serialisable): { kind = "spell" | "item" | "macro", id = spell ID | item ID | macro name, name = spell name,
+-- entry (plain, serialisable): { kind = "spell" | "item" | "worn" | "macro", id = spell ID | item ID | inventory slot | macro name, name = spell name,
 -- max = true for a Max Rank spell }. A Max spell casts by name (the client picks the highest known rank), any other spell its
 -- exact rank by ID; an item "item:ID"; a macro by name (Go actions are character macros by name), or by its live index while
--- others share its name (S.Macro). { kind = "action", id = slot }
+-- others share its name (S.Macro). "worn" uses whatever is in that inventory slot (a trinket). { kind = "action", id = slot }
 -- only shows what the game itself puts on a vehicle, override or possess bar (the wheel's page 1 while one is up); nothing of
 -- ours is ever written to a slot.
 -- Visuals are ours: icon, cooldown, usable / no mana, out of range (polled every 0.2 s), item count, the current spell ring.
@@ -20,7 +20,7 @@ if not (ns and ns.app) then return end
 local S = { buttons = {} }
 ns.Slotless = S
 
-local RANGE_POLL, MASK_INSET, ALERT_SCALE = 0.2, 3, 1.4
+local RANGE_POLL, REPAINT_POLL, MASK_INSET, ALERT_SCALE = 0.2, 1, 3, 1.4
 local KEYS = { "type", "spell", "item", "macro", "action" }
 local NO_MANA, UNUSABLE, OUT = { 0.5, 0.5, 1 }, { 0.4, 0.4, 0.4 }, { 0.8, 0.1, 0.1 }
 -- The retail-style alert (ActionButtonSpellAlertManager's) first, then the classic overlay glow (ActionButton_ShowOverlayGlow's).
@@ -57,6 +57,11 @@ local function timed(getInfo, getDuration, id)
 end
 
 local function spellCooldown(id) return timed(api(C_Spell, "GetSpellCooldown"), api(C_Spell, "GetSpellCooldownDuration"), id) end
+
+local function spellNamed(name)
+	local info = name and call(C_Spell and C_Spell.GetSpellInfo, name)
+	return info and info.spellID or nil
+end
 
 -- Macros --------------------------------------------------------------------------------------------------------------------------
 -- Names needn't be unique and indexes move whenever a macro is added, deleted or renamed. So an entry also keeps the macro's
@@ -168,12 +173,31 @@ local function macroSpell(entry)
 	return spell
 end
 
--- The spell an entry casts (a macro's current spell), for cooldowns, glows and casts.
+-- What a tap on a spell entry casts now: the version a talent or a form gives of what the button holds, for a Max spell the
+-- highest known rank. The stored ID can be a version the player no longer has: grey, or with another form's icon.
+local casts = setmetatable({}, { __mode = "k" })
+local function castOf(entry)
+	if not casts[entry] then
+		local cast = entry.max and spellNamed(entry.name) or S.Castable(entry)
+		casts[entry] = type(cast) == "number" and cast or entry.id or entry.spell
+	end
+
+	return casts[entry]
+end
+
+local function shownSpell(entry)
+	local find = C_Spell and C_Spell.GetOverrideSpell
+	if not find then return entry.id end
+
+	return find(castOf(entry)) or castOf(entry)
+end
+
+-- The spell an entry casts (a macro's current spell), for icons, cooldowns, glows and casts.
 local function spellOf(entry)
 	if not entry then return nil end
 
 	local kind, id = entry.kind, entry.id
-	if kind == "spell" then return id end
+	if kind == "spell" then return shownSpell(entry) end
 	if kind == "macro" then return macroSpell(entry) end
 	if kind == "action" then
 		local what, spell = call(GetActionInfo, id)
@@ -184,12 +208,102 @@ local function spellOf(entry)
 end
 S.SpellOf = spellOf
 
--- What a "spell" attribute holds to cast spell id: the ID, but a mount's name (name: the stored one, if the client has none yet).
--- The game ignores a mount cast by ID.
-function S.Castable(id, name)
-	local mount = id and call(C_MountJournal and C_MountJournal.GetMountFromSpell, id)
-	return mount and (spellName(id) or name) or id
+-- The Debug Log, each line once per session. Spell lines are private: Debug.lua keeps them out of the picture.
+local noted = {}
+local function note(text, level, private)
+	if not ns.debugOn or noted[text] then return end
+
+	noted[text] = true
+	ns.Debug("button", text, level, private)
 end
+
+-- The spell a talent put id in place of, or nil: Improved Ghost Wolf swaps Ghost Wolf (2645) for 1238640, and the spellbook then
+-- lists 1238640. Another rank (same name, another rank text) is never its base: each rank casts by its own ID.
+local function baseSpell(id)
+	local find = C_Spell and C_Spell.GetBaseSpell or api(C_SpellBook, "FindBaseSpellByID")
+	if not find then return note("no API for the spell a talent replaced", "W") end
+
+	local base, rank = find(id), api(C_Spell, "GetSpellSubtext")
+	if base and base ~= id and (spellName(base) ~= spellName(id) or call(rank, base) == call(rank, id)) then return base end
+end
+
+-- The player's or the pet's; true while the client can't tell.
+local PET = 1
+local function known(id)
+	local has = C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
+	return not has or has(id) or has(id, PET)
+end
+
+-- The spell to cast for one the client no longer knows: the one it knows under that name now. A new rank of most warrior, rogue
+-- and druid abilities and of a profession takes the old one's place. The game changes its own action bars then, not our buttons.
+-- NEWER: Bear Form becomes Dire Bear Form, the only one of them in the game's data (1.60.1) that also changes its name.
+local NEWER = { [5487] = 9634 }
+local function knownRank(id)
+	if known(id) then return id end
+
+	local now = NEWER[id] or spellNamed(spellName(id))
+	now = now and baseSpell(now) or now
+	if not now or now == id or not known(now) then return id end
+
+	note(("spell %s is not known, %s is"):format(id, now), "I", true)
+	return now
+end
+
+-- What a "spell" attribute holds to cast an entry's spell (a fixed button's config, Buttons.lua, holds the ID as spell): the ID,
+-- but a mount's name (the stored one, if the client has none yet), and for a talent's version of a spell the spell it replaced.
+-- The game ignores a mount or a talent's version cast by ID, without an error. The replaced spell casts whichever version is
+-- active, so the entry keeps it (base) for when the talent is gone and the client no longer tells.
+function S.Castable(entry)
+	local id = entry.id or entry.spell
+	if not id then return nil end
+	if call(C_MountJournal and C_MountJournal.GetMountFromSpell, id) then return spellName(id) or entry.name or id end
+
+	local base = baseSpell(id)
+	if base and base ~= entry.base then
+		entry.base = base
+		ns.Dirty(true)
+	end
+	if entry.base then note(("spell %s casts as %s%s"):format(id, entry.base, base and "" or ", remembered"), "I", true) end
+
+	return knownRank(entry.base or id)
+end
+
+-- A tap on something the player no longer has: the game mostly says nothing, so we do, in its red text. What only can't be used
+-- now (mana, cooldown, range, form) is the game's to say. A refusal comes with the click itself; within ANSWER_WAIT its own red
+-- message, or a cast after all, keeps ours away.
+local ANSWER_WAIT, answeredAt = 0.1, 0
+local GONE = {
+	spell = "You no longer have this spell", mount = "You no longer have this mount",
+	item = "You no longer have this item", macro = "You no longer have this macro",
+}
+
+-- What is gone for good, as a key of GONE; nil while the client can't tell.
+local function goneKind(entry)
+	local kind, id = entry.kind, entry.id
+	if kind == "spell" then
+		local cast, journal = castOf(entry), C_MountJournal
+		local mount = call(journal and journal.GetMountFromSpell, cast)
+		if mount then return select(11, journal.GetMountInfoByID(mount)) == false and "mount" or nil end
+
+		return not known(cast) and "spell" or nil
+	end
+	if kind == "item" then
+		local count, worn = call(api(C_Item, "GetItemCount"), id), call(api(C_Item, "IsEquippedItem"), id)
+		return not secret(count, worn) and count == 0 and not worn and not call(PlayerHasToy, id) and "item" or nil
+	end
+	if kind == "macro" and GetNumMacros then return not (S.Macro(entry) and named(id or entry.macro)[1]) and "macro" or nil end
+end
+
+-- After a tap on button, which ran entry (a fixed button's config too). No "type": the tap ran nothing (Edit Mode).
+function S.TellGone(button, entry)
+	local what = entry and button:GetAttribute("type") and goneKind(entry)
+	if not what then return end
+
+	local at = GetTime()
+	C_Timer.After(ANSWER_WAIT, function() if answeredAt < at then UIErrorsFrame:AddMessage(GONE[what], 1, 0.1, 0.1) end end)
+end
+ns.Listen("UI_ERROR_MESSAGE", function() answeredAt = GetTime() end)
+ns.Listen("UNIT_SPELLCAST_SENT", function(unit) if not secret(unit) and unit == "player" then answeredAt = GetTime() end end)
 
 -- The entry for a mount of the journal: its spell.
 local function mountEntry(mountID)
@@ -197,13 +311,30 @@ local function mountEntry(mountID)
 	return spell and { kind = "spell", id = spell, name = spellName(spell) } or nil
 end
 
+-- The item an entry uses now; nil for an empty inventory slot.
+local function itemOf(entry)
+	if entry.kind == "item" then return entry.id end
+	if entry.kind == "worn" then return GetInventoryItemID("player", entry.id) end
+end
+
+-- Nothing to show: no entry, or a slot of the game's with nothing in it.
+function S.Bare(entry)
+	if not entry then return true end
+	if entry.kind ~= "worn" and entry.kind ~= "action" then return false end
+
+	local icon = S.Icon(entry)
+	return not secret(icon) and not icon
+end
+
 -- Attribute values for an entry (nil clears them all).
 function S.Attributes(entry)
 	if not entry then return {} end
 
 	local kind, id = entry.kind, entry.id
-	if kind == "spell" then return { type = "spell", spell = entry.max and entry.name or S.Castable(id, entry.name) } end
+	if kind == "spell" then return { type = "spell", spell = entry.max and entry.name or S.Castable(entry) } end
 	if kind == "item" then return { type = "item", item = "item:" .. id } end
+	-- The game's own item action fails on a slot with nothing in it, so that one has no item.
+	if kind == "worn" then return { type = "item", item = itemOf(entry) and tostring(id) or nil } end
 	if kind == "macro" then return { type = "macro", macro = S.Macro(entry) } end
 	if kind == "action" then return { type = "action", action = id } end
 
@@ -230,8 +361,10 @@ function S.Icon(entry)
 	if not entry then return nil end
 
 	local kind, id = entry.kind, entry.id
-	if kind == "spell" then return call(api(C_Spell, "GetSpellTexture"), id) end
+	if kind == "spell" then return call(api(C_Spell, "GetSpellTexture"), spellOf(entry)) end
 	if kind == "item" then return call(api(C_Item, "GetItemIconByID", "GetItemIcon"), id) end
+	-- The client gives an empty slot's own picture as its texture.
+	if kind == "worn" then return itemOf(entry) and GetInventoryItemTexture("player", id) or nil end
 	if kind == "macro" and GetMacroInfo then
 		local now = S.Macro(entry)
 		return now and select(2, GetMacroInfo(now)) or nil
@@ -245,6 +378,7 @@ function S.FromBook(entry)
 
 	local spell = entry.spell
 	if spell then return { kind = "spell", id = spell, name = entry.name or spellName(spell), max = entry.max and true or nil } end
+	if entry.worn then return { kind = "worn", id = entry.worn, name = entry.section } end
 	if entry.item then return { kind = "item", id = entry.item } end
 	if entry.macro then return S.MacroEntry(entry.macro, entry.index) end
 	local go = entry.entry and ns.GoActions and ns.GoActions.EnsureMacro(entry.entry, entry.icon)
@@ -307,8 +441,9 @@ local function paintCooldown(button, start, duration, object)
 	ns.Slot.SetCooldown(cd, start, duration)
 end
 
+local WHITE = { 1, 1, 1 }
 local function tint(button, colour)
-	local c = colour or { 1, 1, 1 }
+	local c = colour or WHITE
 	button.icon:SetVertexColor(c[1], c[2], c[3])
 end
 
@@ -366,7 +501,7 @@ end
 function S.Update(button)
 	local entry = button.fgEntry
 	button.icon:SetTexture(S.Icon(entry))
-	ns.Slot.Empty(button, not entry)
+	ns.Slot.Empty(button, S.Bare(entry))
 	if button.fgName then button.fgName:SetText(entry and entry.kind == "macro" and entry.id or "") end
 	local kind, id = entry and entry.kind, entry and entry.id
 	if kind ~= "action" and kind ~= "item" then button.fgCount:SetText("") end
@@ -389,7 +524,14 @@ function S.Update(button)
 			paintCooldown(button, start, duration)
 			local count = call(api(C_Item, "GetItemCount"), id)
 			paintCount(button, count)
-			if secret(count) then paintUsable(button, count, count) else paintUsable(button, (count or 0) > 0, false) end
+			-- A toy in the Toy Box is in no bag.
+			if secret(count) then paintUsable(button, count, count) else paintUsable(button, (count or 0) > 0 or call(PlayerHasToy, id), false) end
+			current(button, false)
+		elseif kind == "worn" then
+			local start, duration = GetInventoryItemCooldown("player", id)
+			paintCooldown(button, start, duration)
+			local item = itemOf(entry)
+			paintUsable(button, not item or call(api(C_Item, "GetItemSpell"), item) ~= nil, false)
 			current(button, false)
 		else
 			paintCooldown(button)
@@ -409,13 +551,13 @@ local function inRange(entry)
 	if not entry or secret(target) or not target then return nil end
 
 	local kind, id = entry.kind, entry.id
-	local spell, out = spellOf(entry), nil
+	local spell, item, out = spellOf(entry), itemOf(entry), nil
 	if kind == "action" then
 		out = call(api(C_ActionBar, "IsActionInRange"), id)
 	elseif spell then
 		out = call(api(C_Spell, "IsSpellInRange"), spell, "target")
-	elseif kind == "item" then
-		out = call(api(C_Item, "IsItemInRange"), id, "target")
+	elseif item then
+		out = call(api(C_Item, "IsItemInRange"), item, "target")
 	end
 	if ns.Slot.Secret(out) then return nil end
 	if out == 0 then return false end
@@ -434,7 +576,13 @@ function S.Range(button)
 		if RANGE_INDICATOR and dot:GetText() ~= RANGE_INDICATOR then dot:SetText(RANGE_INDICATOR) end
 		return ActionButton_UpdateRangeIndicator(button, range == false, false)
 	end
-	if range == false then tint(button, OUT) end
+	if range == false then
+		button.fgOutOfRange = true
+		tint(button, OUT)
+	elseif button.fgOutOfRange then
+		button.fgOutOfRange = nil
+		tint(button, button.fgTint)
+	end
 end
 
 -- Sets (or with nil clears) what the button does. Out of combat only: false in combat, nothing changed.
@@ -480,9 +628,11 @@ local function tooltip(button)
 	if not entry then return false end
 
 	local kind, id = entry.kind, entry.id
-	if kind == "spell" then GameTooltip:SetSpellByID(id)
+	if kind == "spell" then GameTooltip:SetSpellByID(spellOf(entry))
 	elseif kind == "item" then GameTooltip:SetItemByID(id)
-	else GameTooltip:SetText(tostring(id)) end
+	elseif kind == "action" then GameTooltip:SetAction(id)
+	elseif itemOf(entry) then GameTooltip:SetInventoryItem("player", id)
+	else GameTooltip:SetText(entry.name or tostring(id)) end
 end
 
 local function hideTip(button) if GameTooltip:IsOwned(button) then GameTooltip:Hide() end end
@@ -564,9 +714,10 @@ function S.Make(name, parent, onSet, action)
 	end)
 	button:HookScript("PostClick", function(self)
 		S.Update(self)
-		if not self.fgDropped then return end
+		if not self.fgDropped then return S.TellGone(self, self.fgEntry) end
 
-		self.fgDropped = nil
+		-- For the Debug Log: this click ran nothing.
+		self.fgDropped, self.fgIdleAt = nil, GetTime()
 		if not InCombatLockdown() then self:SetAttribute("type", S.Attributes(self.fgEntry).type) end
 	end)
 	-- Our own enter and leave, replacing ActionButtonTemplate's (Blizzard's tooltip at touch-down): the press look only.
@@ -729,15 +880,31 @@ for event, how in pairs(CASTS) do
 	end)
 end
 
+local dirty = false
 local function updateAll()
+	dirty = false
 	for _, button in ipairs(S.buttons) do
-		if button:IsVisible() then
+		-- Hidden, it misses this change: the next poll that finds it visible paints it.
+		button.fgStale = not button:IsVisible()
+		if not button.fgStale then
 			S.Update(button)
 			S.Range(button)
 		end
 	end
 end
 S.UpdateAll = updateAll
+
+local function poll()
+	for _, button in ipairs(S.buttons) do
+		if button:IsVisible() then
+			if button.fgStale then S.Update(button) end
+			button.fgStale = false
+			S.Range(button)
+		end
+	end
+end
+
+local function queueUpdateAll() dirty = true end
 
 -- The macros changed (or have loaded): every entry is matched again. FWT_MACROS: the owners do the ones not on a button here.
 local function syncMacros()
@@ -757,20 +924,58 @@ for _, event in ipairs({ "UPDATE_MACROS", "PLAYER_ENTERING_WORLD" }) do
 	ns.Listen(event, function() ns.AfterCombat("slotless:macros", syncMacros) end)
 end
 
-local EVENTS = { "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "BAG_UPDATE", "UPDATE_MACROS",
-	"PLAYER_TARGET_CHANGED", "CURRENT_SPELL_CAST_CHANGED", "ACTIONBAR_UPDATE_STATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED",
-	"START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_SOFT_ENEMY_CHANGED",
-	"ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE" }
-for _, event in ipairs(EVENTS) do
+-- At login the client may not know yet what a talent replaced. FWT_SPELLS: as FWT_MACROS.
+local function syncSpells()
+	for _, button in ipairs(S.buttons) do
+		local entry = button.fgEntry
+		if entry and entry.kind == "spell" then button:SetAttribute("spell", S.Attributes(entry).spell) end
+	end
+	ns.Fire("FWT_SPELLS")
+end
+ns.Listen("SPELLS_CHANGED", function()
+	casts = setmetatable({}, { __mode = "k" })
+	ns.AfterCombat("slotless:spells", syncSpells)
+end)
+
+-- Another trinket in the slot, or none. FWT_WORN: as FWT_MACROS.
+local function syncWorn()
+	for _, button in ipairs(S.buttons) do
+		local entry = button.fgEntry
+		if entry and entry.kind == "worn" then
+			button:SetAttribute("item", S.Attributes(entry).item)
+			S.Update(button)
+		end
+	end
+	ns.Fire("FWT_WORN")
+end
+for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+	ns.Listen(event, function() ns.AfterCombat("slotless:worn", syncWorn) end)
+end
+
+local SYNC_EVENTS = { "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "UPDATE_MACROS", "PLAYER_TARGET_CHANGED" }
+for _, event in ipairs(SYNC_EVENTS) do
 	ns.Listen(event, updateAll)
 end
-ns.Listen("UNIT_POWER_FREQUENT", function(unit) if unit == "player" then updateAll() end end)
 
-local since = 0
+local COALESCED_EVENTS = { "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "BAG_UPDATE",
+	"CURRENT_SPELL_CAST_CHANGED", "ACTIONBAR_UPDATE_STATE", "ACTIONBAR_SLOT_CHANGED",
+	"START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_SOFT_ENEMY_CHANGED",
+	"ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_USABLE", "UPDATE_SHAPESHIFT_FORM" }
+for _, event in ipairs(COALESCED_EVENTS) do
+	ns.Listen(event, queueUpdateAll)
+end
+ns.Listen("UNIT_POWER_FREQUENT", function(unit) if unit == "player" then queueUpdateAll() end end)
+
+-- Not every state has an event here (a macro's condition, a cooldown that ends), so everything is painted once a second as well.
+local since, painted = 0, 0
 CreateFrame("Frame"):SetScript("OnUpdate", function(_, dt)
-	since = since + (dt or 0)
+	since, painted = since + (dt or 0), painted + (dt or 0)
+	if dirty or painted >= REPAINT_POLL then
+		since, painted = 0, 0
+		return updateAll()
+	end
 	if since < RANGE_POLL then return end
 
 	since = 0
-	updateAll()
+	poll()
 end)

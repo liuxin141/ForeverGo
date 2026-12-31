@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">Рибалка</string>
+    <string name="fw_fishing_mode_tip">Додає кнопку до швидкого меню та меню шестерні: гра вертикально, на головній кнопці — риболовля</string>
+    <string name="fw_fishing_mode_refused">Не вдалося повернути гру вертикально</string>
+    <string name="fw_fishing_warning">Це може порушувати умови Blizzard. Ми не впевнені. Ви використовуєте це на власний ризик.</string>
+    <string name="fw_fishing_ask">Увімкнути режим риболовлі?</string>
+    <string name="fw_fishing_understand">Я розумію ризик і беру відповідальність на себе</string>
+    <string name="fw_fishing_turn_on">Увімкнути</string>
+    <string name="fw_fishing_start">Запускати гру в режимі риболовлі</string>
+    <string name="fw_fishing_bite">Вібрація при клюванні</string>
+</resources>

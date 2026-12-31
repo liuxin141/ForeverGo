@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">Suppression de la copie…</string>
     <string name="fw_storage_delete_failed">Impossible de supprimer la copie : %1$s</string>
     <string name="fw_storage_needs_access">Copier vers ou depuis le stockage partagé nécessite « Accès à tous les fichiers ». Si votre jeu finit dans le stockage de l\'application, vous pourrez ensuite le désactiver.</string>
+    <string name="fw_drive_needs_restart">Android ne laisse ForeverGo utiliser cette clé ou ce disque USB qu\'après un redémarrage de ForeverGo.</string>
+    <string name="fw_restart_app">Redémarrer ForeverGo</string>
     <string name="fw_storage_blocked_game">Fermez d\'abord le jeu.</string>
     <string name="fw_storage_blocked_download">Terminez ou annulez d\'abord le téléchargement.</string>
     <string name="fw_storage_blocked_busy">Attendez que ForeverGo ait fini ce qu\'il fait.</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">Ajouté par vous</string>
     <string name="fw_driver_note_newer">Plus récent</string>
     <string name="fw_driver_note_newest">Le plus récent</string>
+    <string name="fw_driver_note_untested">Pas encore testé</string>
     <string name="fw_wrapper_tip">Relie le jeu et le pilote</string>
     <string name="fw_fine_tuning">Réglages fins</string>
     <string name="fw_fine_tuning_changed">%1$d modifiés</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">Afficher les astuces</string>
     <string name="fw_set_next_play">Enregistré, au prochain Jouer</string>
     <string name="fw_set_play_with">Jouer avec</string>
+    <string name="fw_set_extra_modes">Modes supplémentaires</string>
     <string name="fw_set_play_with_tip">Auto change quand vous connectez une manette</string>
     <string name="fw_set_touch_controls_tip">Stick, boutons et tailles</string>
     <string name="fw_set_touch_ui">Fenêtres du jeu et HUD adaptés au tactile</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">Ouvre GitHub</string>
     <string name="fw_set_credits">Crédits et licences</string>
     <string name="fw_set_credits_tip">Les projets à la base de ForeverGo</string>
+    <string name="fw_set_license_texts">Textes des licences</string>
 </resources>

@@ -1,0 +1,92 @@
+package app.gamenative.wow
+
+import app.gamenative.ui.screen.wow.largestScreenSize
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Galaxy Z Fold: 2520x1080 closed, 2184x1968 open, the game started closed at 1466x628. */
+class ScreenPlanTest {
+    private val fitted = "1466x628"
+    private val largest = largestScreenSize(fitted)
+
+    @Test
+    fun nothingBeforeTheGameIsUp() {
+        val plan = ScreenPlan(fitted)
+        plan.onSurface(2520, 1080)
+        assertNull(plan.next(largest))
+        assertEquals("known for the program that waits for the game", fitted, plan.first())
+        assertTrue(plan.onGameWindow())
+        assertFalse(plan.onGameWindow())
+        assertEquals(fitted, plan.next(largest))
+    }
+
+    @Test
+    fun followsEachFoldAndStopsWhenItFits() {
+        val plan = ScreenPlan(fitted).apply { onGameWindow() }
+        plan.onSurface(2520, 1080)
+        assertNull(plan.next(fitted))
+        plan.onSurface(2184, 1968)
+        val open = plan.next(fitted)!!
+        assertEquals("1010x910", open)
+        assertNull(plan.next(open))
+        plan.onSurface(2520, 1080)
+        assertEquals(fitted, plan.next(open))
+    }
+
+    @Test
+    fun aRefusedSizeIsTriedAgainOnlyAfterAnotherFold() {
+        val plan = ScreenPlan(fitted).apply { onGameWindow() }
+        plan.onSurface(2184, 1968)
+        plan.onFailed(plan.next(fitted)!!)
+        assertNull(plan.next(fitted))
+        plan.onSurface(2184, 1968)
+        assertNull(plan.next(fitted))
+        plan.onSurface(2520, 1080)
+        plan.onSurface(2184, 1968)
+        assertEquals("1010x910", plan.next(fitted))
+    }
+
+    @Test
+    fun uprightForTheFishingModeOnly() {
+        var fishing = false
+        val plan = ScreenPlan(fitted) { fishing }.apply { onGameWindow() }
+        plan.onSurface(1080, 2520)
+        assertNull("a phone held upright without it, as before", plan.next(fitted))
+        fishing = true
+        assertEquals("the same pixels, turned", "628x1466", plan.next(fitted))
+        plan.onFailed("628x1466")
+        assertNull("refused", plan.next(fitted))
+        plan.retry()
+        assertEquals("the player's next try", "628x1466", plan.next(fitted))
+        plan.onSurface(1968, 2184)
+        assertEquals("910x1010", plan.next(fitted))
+        plan.onSurface(2520, 1080)
+        assertNull("the surface has not turned yet", plan.next(fitted))
+        plan.onSurface(1080, 2520)
+        fishing = false
+        assertEquals("off again", fitted, plan.next("628x1466"))
+    }
+
+    @Test
+    fun overTheVirtualPadItNeverAsksForMoreThanTheRoom() {
+        val (maxWidth, maxHeight) = largest.split("x").map { it.toInt() }
+        for ((w, h) in listOf(1080 to 864, 2520 to 518, 2520 to 378, 1968 to 1048)) {
+            val plan = ScreenPlan(fitted, { true }).apply { onGameWindow(); onSurface(w, h) }
+            val (width, height) = plan.next("0x0")!!.split("x").map { it.toInt() }
+            assertTrue("$width x $height in $largest", width <= maxWidth && height <= maxHeight)
+        }
+    }
+
+    @Test
+    fun everyFoldFitsTheSizeWineStartsWith() {
+        val (maxWidth, maxHeight) = largest.split("x").map { it.toInt() }
+        for ((w, h) in listOf(2520 to 1080, 2184 to 1968, 1968 to 2184, 2000 to 2000, 2160 to 1080)) {
+            val plan = ScreenPlan(fitted).apply { onGameWindow(); onSurface(w, h) }
+            val (width, height) = (plan.next("0x0")!!).split("x").map { it.toInt() }
+            assertTrue("$width x $height in $largest", width <= maxWidth && height <= maxHeight)
+        }
+    }
+}

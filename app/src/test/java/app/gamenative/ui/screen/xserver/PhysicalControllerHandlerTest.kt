@@ -24,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
@@ -465,6 +466,74 @@ class PhysicalControllerHandlerTest {
                 end(handler)
                 assertEquals(0f, profile.trigger(R2), 0f)
             }
+        }
+    }
+
+    /** Runs [test] with a stick bound to [right] and [left], and a way to push it. */
+    private fun withStick(right: BindingCombo, left: BindingCombo, test: (XServer, GamepadState, (Float) -> Unit) -> Unit) {
+        val controller = motionController(ExternalControllerBinding.getKeyCodeForAxis(MotionEvent.AXIS_X, 1), Binding.NONE)
+        controller.getControllerBindingAt(0).setBindingCombo(right)
+        controller.addControllerBinding(
+            ExternalControllerBinding().apply {
+                setKeyCode(ExternalControllerBinding.getKeyCodeForAxis(MotionEvent.AXIS_X, -1))
+                setBindingCombo(left)
+            },
+        )
+        val pad = GamepadState()
+        val profile = mock<ControlsProfile>()
+        whenever(profile.getController(PRO)).thenReturn(controller)
+        whenever(profile.gamepadState).thenReturn(pad)
+        val xServer = mock<XServer>()
+        val handler = PhysicalControllerHandler(profile, xServer, gamepadStateSender = {})
+        try {
+            test(xServer, pad) { value ->
+                controller.state.thumbLX = value
+                handler.onGenericMotionEvent(motionEvent(PRO))
+            }
+        } finally {
+            handler.cleanup()
+        }
+    }
+
+    @Test
+    fun `a stick bound to a key presses it once while it rests at the edge`() = withStick(BindingCombo.of(Binding.KEY_D), BindingCombo.of(Binding.KEY_A)) { xServer, _, push ->
+        listOf(0.14f, 0.16f, 0.14f, 0.16f, 0.9f, 0.12f, 0.16f).forEach(push)
+        verify(xServer).injectKeyPress(XKeycode.KEY_D)
+        verify(xServer, never()).injectKeyRelease(XKeycode.KEY_D)
+
+        push(0.09f)
+        verify(xServer).injectKeyRelease(XKeycode.KEY_D)
+        push(0.14f)
+        verify(xServer).injectKeyPress(XKeycode.KEY_D)
+    }
+
+    @Test
+    fun `a stick thrown to the other side lets go of its key before it presses the next`() = withStick(BindingCombo.of(Binding.KEY_D), BindingCombo.of(Binding.KEY_A)) { xServer, _, push ->
+        push(0.9f)
+        push(-0.9f)
+
+        inOrder(xServer).run {
+            verify(xServer).injectKeyPress(XKeycode.KEY_D)
+            verify(xServer).injectKeyRelease(XKeycode.KEY_D)
+            verify(xServer).injectKeyPress(XKeycode.KEY_A)
+        }
+    }
+
+    @Test
+    fun `a stick bound to the pad follows every value and keeps its dead zone`() = withStick(BindingCombo.of(Binding.GAMEPAD_LEFT_THUMB_RIGHT), BindingCombo.of(Binding.GAMEPAD_LEFT_THUMB_LEFT)) { _, pad, push ->
+        for ((value, sent) in listOf(0.16f to 0.16f, 0.5f to 0.5f, 0.14f to 0f, 0.8f to 0.8f, -0.7f to -0.7f, 0f to 0f)) {
+            push(value)
+            assertEquals("stick at $value", sent, pad.thumbLX, 0f)
+        }
+    }
+
+    @Test
+    fun `a key next to a pad direction is still pressed once`() {
+        val both = BindingCombo.fromBindings(listOf(Binding.KEY_D, Binding.GAMEPAD_LEFT_THUMB_RIGHT))
+        withStick(both, BindingCombo.none()) { xServer, pad, push ->
+            listOf(0.5f, 0.6f, 0.7f).forEach(push)
+            verify(xServer).injectKeyPress(XKeycode.KEY_D)
+            assertEquals(0.7f, pad.thumbLX, 0f)
         }
     }
 

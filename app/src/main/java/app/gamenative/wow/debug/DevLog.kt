@@ -9,6 +9,7 @@ import android.os.Debug
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import app.gamenative.wow.HeatReader
 import app.gamenative.wow.touch.BeaconState
 import com.winlator.container.Container
 import com.winlator.core.envvars.EnvVarRedaction
@@ -117,10 +118,10 @@ object DevLog {
 
     fun stopStats() = statsRun++
 
-    // getThermalHeadroom returns NaN when called more often than every 10 s, so it's read every other 5 s tick.
     private fun stats(context: Context, fps: Float, headroom: Boolean): String {
         val power = context.getSystemService(PowerManager::class.java)
-        val thermal = "thermal=${power.currentThermalStatus}" + if (headroom && Build.VERSION.SDK_INT >= 30) " headroom10s=${power.getThermalHeadroom(10)}" else ""
+        val thermal = (HeatReader.phone.read(power)?.run { "thermal=$status${if (kernel) "(kernel)" else ""}" } ?: "thermal=?") +
+            if (headroom && Build.VERSION.SDK_INT >= 30) " headroom10s=${HeatReader.phone.headroom(power)}" else ""
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val batteryText = battery?.let {
             val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / it.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)

@@ -363,7 +363,8 @@ fun QuickMenu(
 /** Also Settings › Controls, so both places offer the same UI mode choice. */
 internal val UiModeLabels = mapOf(
     UiMode.AUTO to R.string.fw_qm_ui_mode_auto, UiMode.TOUCH to R.string.fw_qm_ui_mode_touch,
-    UiMode.PAD to R.string.fw_qm_ui_mode_pad, UiMode.DESKTOP to R.string.fw_qm_ui_mode_desktop,
+    UiMode.PAD to R.string.fw_qm_ui_mode_pad, UiMode.VIRTUAL_PAD to R.string.fw_qm_ui_mode_virtual_pad,
+    UiMode.DESKTOP to R.string.fw_qm_ui_mode_desktop,
 )
 
 @Preview(showBackground = true, backgroundColor = 0xFF000000)

@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -553,6 +554,11 @@ fun FwSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
         .then(if (!track) Modifier else Modifier.padding(vertical = 5.dp).background(Fw.Stone, Fw.ButtonShape).border(1.dp, Fw.Rule, Fw.ButtonShape).bleed(vertical = 5.dp))
         // The scroll clips, so it gets room for the focus ring of the first and last cell.
         .bleed(horizontal = FocusRingReach)
+        // On a side with more to scroll to, that room would show a piece of the next label outside the frame.
+        .drawWithContent {
+            val reach = if (track) FocusRingReach.toPx() else 0f
+            clipRect(left = if (scroll.canScrollBackward) reach else 0f, right = if (scroll.canScrollForward) size.width - reach else size.width) { this@drawWithContent.drawContent() }
+        }
         // Off while everything fits, so it doesn't stand between a cell and the scroll of the page.
         .horizontalScroll(scroll, enabled = scroll.maxValue in 1 until Int.MAX_VALUE)
         .keepInnerFocus()
@@ -581,17 +587,35 @@ private fun Modifier.bleed(horizontal: Dp = 0.dp, vertical: Dp = 0.dp) = layout 
     layout((placeable.width - 2 * x).coerceAtLeast(0), (placeable.height - 2 * y).coerceAtLeast(0)) { placeable.place(-x, -y) }
 }
 
+private val IconLabelStyle = Fw.Heading.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight(630), textAlign = TextAlign.Center)
+
 /** The name under an icon: a second line for a second word, and smaller before a word is cut. */
 @Composable
-fun FwIconLabel(text: String, color: Color) = ShrinkText(
+fun FwIconLabel(text: String, color: Color, size: TextUnit = 12.sp) = ShrinkText(
     text,
-    style = Fw.Heading.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight(630), color = color, textAlign = TextAlign.Center),
+    style = IconLabelStyle.copy(fontSize = size, color = color),
     maxLines = if (' ' in text) 2 else 1,
 )
 
-/** A square of a quick grid. [on] makes it a switch, with a small check while it is on; null makes it a button. It grows with larger text. */
+private val TileSide = 2.dp
+
+/** The text size at which each of [labels] is one line on tiles this [tile] wide, or null when that is too small to read. */
 @Composable
-fun FwTile(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, on: Boolean? = null, enabled: Boolean = true) {
+fun tileLabelSize(labels: List<String>, tile: Dp): TextUnit? {
+    val measurer = rememberTextMeasurer()
+    // Two pixels less: the tiles' widths are rounded.
+    val room = with(LocalDensity.current) { (tile - TileSide * 2).roundToPx() - 2 }
+
+    return listOf(12f, 11.5f, 11f, 10.5f).map { it.sp }.firstOrNull { size -> labels.all { measurer.measure(it, IconLabelStyle.copy(fontSize = size), softWrap = false).size.width <= room } }
+}
+
+/**
+ * A square of a quick grid. [labelSize] is the grid's [tileLabelSize]; with null every tile keeps room for two lines, so that the icons
+ * of a row stay level. [low] is for a third row on a short screen. [on] makes it a switch, with a small check while it is on; null makes it
+ * a button. It grows with larger text.
+ */
+@Composable
+fun FwTile(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, on: Boolean? = null, enabled: Boolean = true, labelSize: TextUnit? = null, low: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
     val activate = if (on == null) {
         Modifier.clickable(enabled = enabled, interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
@@ -600,7 +624,7 @@ fun FwTile(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modi
     }
     Box(
         modifier
-            .heightIn(min = 64.dp)
+            .heightIn(min = if (low) 46.dp else 64.dp)
             .then(if (enabled) Modifier else Modifier.alpha(0.4f))
             .fwFocus(interaction, Fw.CardShape, lift = false)
             .fwCard(on == true)
@@ -608,12 +632,12 @@ fun FwTile(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modi
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.padding(horizontal = 3.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            Modifier.padding(horizontal = TileSide, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(if (low) 2.dp else 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(icon, contentDescription = null, tint = if (on == true) Fw.Sky else Fw.Symbol, modifier = Modifier.size(23.dp))
-            FwIconLabel(label, Fw.Bone)
+            Icon(icon, contentDescription = null, tint = if (on == true) Fw.Sky else Fw.Symbol, modifier = Modifier.size(if (low) 20.dp else 23.dp))
+            Box(Modifier.heightIn(min = with(LocalDensity.current) { (if (labelSize == null) 28.sp else 14.sp).toDp() })) { FwIconLabel(label, Fw.Bone, labelSize ?: 12.sp) }
         }
         if (on == true) Icon(FwIcons.Checked, contentDescription = null, tint = Fw.Sky, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(13.dp))
     }

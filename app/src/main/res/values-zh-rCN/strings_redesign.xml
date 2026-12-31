@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">正在删除副本…</string>
     <string name="fw_storage_delete_failed">无法删除副本：%1$s</string>
     <string name="fw_storage_needs_access">复制到共享存储或从中复制需要“所有文件访问权限”。如果游戏最终放在应用存储中，之后可以再关闭该权限。</string>
+    <string name="fw_drive_needs_restart">需要重新启动 ForeverGo，Android 才会允许它使用此 USB 驱动器。</string>
+    <string name="fw_restart_app">重新启动 ForeverGo</string>
     <string name="fw_storage_blocked_game">请先关闭游戏。</string>
     <string name="fw_storage_blocked_download">请先完成或取消下载。</string>
     <string name="fw_storage_blocked_busy">请等待 ForeverGo 完成当前操作。</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">由你添加</string>
     <string name="fw_driver_note_newer">较新</string>
     <string name="fw_driver_note_newest">最新</string>
+    <string name="fw_driver_note_untested">尚未测试</string>
     <string name="fw_wrapper_tip">连接游戏与驱动</string>
     <string name="fw_fine_tuning">精细调节</string>
     <string name="fw_fine_tuning_changed">已改 %1$d 项</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">显示提示</string>
     <string name="fw_set_next_play">下次开始游戏时生效</string>
     <string name="fw_set_play_with">操作方式</string>
+    <string name="fw_set_extra_modes">额外模式</string>
     <string name="fw_set_play_with_tip">连接手柄时自动切换</string>
     <string name="fw_set_touch_controls_tip">摇杆、按键和大小</string>
     <string name="fw_set_touch_ui">适合触控的游戏窗口和 HUD</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">打开 GitHub</string>
     <string name="fw_set_credits">鸣谢与许可</string>
     <string name="fw_set_credits_tip">ForeverGo 所基于的项目</string>
+    <string name="fw_set_license_texts">许可证全文</string>
 </resources>

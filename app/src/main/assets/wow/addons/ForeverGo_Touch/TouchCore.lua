@@ -3,8 +3,8 @@
 --
 --   ns.Rect(name)               an overlay rect in UIParent units from the top-left: left, top, right, bottom; nil
 --                               when the app turned that control off.
---   ns.Dock()                   the window area: { left, right, top, topWide, narrowRight, bottom }, UIParent units
---                               from the top-left (see ns.Fit).
+--   ns.Dock()                   the window area: { left, right, edge, top, topWide, narrowRight, bottom }, UIParent units
+--                               from the top-left (see ns.Fit). edge: the picture's right side less the margin, for tabs.
 --   ns.Fit(w, h, target)        scale, topInset for a w x h window (unscaled units): the largest scale <= target that
 --                               fits the dock. A window narrower than the top button row's left edge uses the full
 --                               height; a wider one starts below that row.
@@ -13,7 +13,8 @@
 --   ns.Element(def)             registers a movable HUD element: def = { id, name, frame, default = { point, x, y, scale,
 --                               visible }, minScale, maxScale, apply = function(place), removable, blizz, shape }. x, y are dp toward
 --                               the screen centre from the anchor point. shape: round or square, apply reads place.square. The saved place (CharDB.layout[id] or default) is applied
---                               out of combat, and again on FWT_LAYOUT. Returns def.
+--                               out of combat, and again on FWT_LAYOUT. from: another element, whose place counts until this one has
+--                               its own. when: a function, whether Edit Mode has a box for it now. Returns def.
 --   ns.Elements()               ordered list of defs. ns.Place(id) a copy of the effective place. ns.SetPlace(id, place) saves
 --                               it and fires FWT_LAYOUT(id).
 --   ns.Secure                   the session header (SecureHandlerStateTemplate): attribute "session" 1/0, shown only while the
@@ -94,7 +95,7 @@ function ns.Grid()
 
 	return {
 		w = w, h = h,
-		L = cut + ns.Dp(GRID_L), T = ns.Dp(GRID_T), R = ns.Dp(GRID_R), B = ns.Dp(GRID_B),
+		L = cut + ns.Dp(GRID_L), T = ns.Dp(GRID_T) + (ns.CutoutTop and ns.CutoutTop() or 0), R = ns.Dp(GRID_R), B = ns.Dp(GRID_B),
 		gap = ns.Dp(GRID_GAP), cluster = ns.Dp(GRID_CLUSTER),
 	}
 end
@@ -167,6 +168,12 @@ end
 
 function ns.Dock()
 	local w, h = ns.Screen()
+	-- The whole width, over the stick, the wheel and the row above them.
+	if ns.Fishing() then
+		local right, top = w - MARGIN, ns.CutoutTop() + MARGIN
+		return { left = MARGIN, right = right, edge = right, top = top, topWide = top, narrowRight = right, bottom = h - ns.Dp(ns.FISHING_DP.controls) }
+	end
+
 	local right = ns.WheelLeft() - MARGIN
 	local rowLeft, rowTop, _, rowBottom = ns.Rect("topRow")
 	local topWide, narrowRight = MARGIN, right
@@ -176,8 +183,11 @@ function ns.Dock()
 	end
 
 	-- The left edge also clears the camera cutout, which sits mid-height on the left in landscape.
-	return { left = MARGIN + ns.Cutout(), right = right, top = MARGIN, topWide = topWide, narrowRight = narrowRight, bottom = h - MARGIN }
+	return { left = MARGIN + ns.Cutout(), right = right, edge = w - MARGIN, top = MARGIN, topWide = topWide, narrowRight = narrowRight, bottom = h - MARGIN }
 end
+
+-- What a window leaves free at the bottom: on the fishing mode's screen the stick, the wheel and the row above them.
+function ns.SheetBottom() return ns.Dp(ns.Fishing() and ns.FISHING_DP.controls or GRID_B) end
 
 function ns.Fit(w, h, target)
 	local dock = ns.Dock()
@@ -198,14 +208,19 @@ end
 function ns.Elements() return elements end
 
 -- def.gridPlace: where the element always is with the grid on. The saved place is the wheel's and stays as it is.
-function ns.Fixed(def) return ns.char and ns.char.mode == "grid" and def.gridPlace or nil end
+function ns.Fixed(def) return ns.char and ns.char.mode == "grid" and not ns.Fishing() and def.gridPlace or nil end
 
 function ns.Place(id)
 	local def = byId[id]
 	if not def then return nil end
 
-	local saved = ns.char and ns.char.layout[id]
-	return copy(ns.Fixed(def) or type(saved) == "table" and saved or def.default)
+	local layout = ns.char and ns.char.layout or {}
+	local saved = layout[id]
+	if saved == nil and def.from then saved = layout[def.from] end
+	local place = copy(ns.Fixed(def) or type(saved) == "table" and saved or def.default)
+
+	-- Files before Fishing.lua ask while they load; every element is placed again at login.
+	return ns.Fishing() and not def.blizz and ns.UprightPlace and ns.UprightPlace(def, place) or place
 end
 
 local function samePlace(a, b)
@@ -218,6 +233,8 @@ end
 
 function ns.SetPlace(id, place)
 	if not byId[id] or not ns.char then return end
+	-- What is saved is for the other screen.
+	if ns.Fishing() then return ns.Print(ns.FishingRefuses("a new place for " .. tostring(id))) end
 
 	if not samePlace(ns.char.layout[id], place) then ns.Dirty(true) end
 	ns.char.layout[id] = copy(place)

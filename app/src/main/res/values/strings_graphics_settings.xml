@@ -35,6 +35,7 @@
     <string name="fw_driver_note_added">Added by you</string>
     <string name="fw_driver_note_newer">Newer</string>
     <string name="fw_driver_note_newest">Newest</string>
+    <string name="fw_driver_note_untested">Not tested yet</string>
 
     <string name="fw_wrapper_tip">Links game and driver</string>
     <string name="fw_fine_tuning">Fine tuning</string>

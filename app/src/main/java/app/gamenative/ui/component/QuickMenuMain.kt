@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import app.gamenative.R
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.LsfgVkManager
+import app.gamenative.wow.FishingMode
+import app.gamenative.wow.VirtualPadMode
 import app.gamenative.wow.FrameGenEngine
 import app.gamenative.wow.FrameGeneration
 import app.gamenative.wow.debug.DebugMark
@@ -72,6 +75,7 @@ import app.gamenative.wow.ui.components.FwSettingRow
 import app.gamenative.wow.ui.components.FwTile
 import app.gamenative.wow.ui.components.FwTopBar
 import app.gamenative.wow.ui.components.fwFocus
+import app.gamenative.wow.ui.components.tileLabelSize
 import app.gamenative.wow.ui.theme.Fw
 import com.winlator.container.Container
 import kotlinx.coroutines.delay
@@ -94,20 +98,24 @@ internal fun QuickMenuMain(
 ) {
     val title = stringResource(R.string.quick_menu_title)
     val short = nav.short
+    val fishing = FishingMode.ready && FishingMode.wanted(LocalContext.current) && !VirtualPadMode.on
+    val screen = LocalConfiguration.current
+    // The third row of tiles needs what a landscape phone has not.
+    val low = fishing && screen.screenHeightDp < 460
     Column(Modifier.fillMaxSize().semantics { paneTitle = title }) {
-        FwTopBar(title, height = nav.barHeight, titleStyle = QuickMenuTitle, side = PanelSide) {
-            LiveValues(live, short)
+        FwTopBar(title, height = nav.barHeight, titleStyle = QuickMenuTitle, shrinkTitle = true, side = PanelSide) {
+            LiveValues(live, tight = short || screen.screenWidthDp < 440)
 
             FwIconButton(FwIcons.Close, stringResource(R.string.fw_close), nav.close, Modifier.offset(x = CloseOut))
         }
 
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = if (short) 6.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 12.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = if (short || low) 6.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (short || low) 4.dp else 12.dp),
         ) {
             if (DebugTimeline.on) MarkProblemRow(nav.close)
 
-            Tiles(nav, performance.hudEnabled, onItemSelected)
+            Tiles(nav, performance.hudEnabled, fishing, low, onItemSelected)
 
             Column {
                 val choices = remember(performance.fpsLimiterMax) { fpsLimitChoices(performance.fpsLimiterMax) }
@@ -139,9 +147,9 @@ internal fun QuickMenuMain(
 
 /** What the game and the phone report now. The °, the % and the icons say what it is. */
 @Composable
-private fun LiveValues(live: LiveStats, short: Boolean) {
+private fun LiveValues(live: LiveStats, tight: Boolean) {
     val (fps, _, battery, temperature) = live
-    Row(Modifier.offset(x = 8.dp), horizontalArrangement = Arrangement.spacedBy(if (short) 8.dp else 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.offset(x = 8.dp), horizontalArrangement = Arrangement.spacedBy(if (tight) 8.dp else 13.dp), verticalAlignment = Alignment.CenterVertically) {
         if (fps != null) LiveValue(liveText("$fps", stringResource(R.string.fw_qm_live_fps)), stringResource(R.string.fw_qm_live_fps_spoken, fps))
         if (temperature != null) LiveValue(AnnotatedString("$temperature°"), stringResource(R.string.fw_qm_live_temp_spoken, temperature), FwIcons.Heat)
         if (battery != null) LiveValue(AnnotatedString(stringResource(R.string.performance_hud_percentage_value, battery)), stringResource(R.string.fw_qm_live_battery_spoken, battery), FwIcons.Battery)
@@ -190,8 +198,10 @@ internal fun setVoice(context: Context, on: Boolean, pad: Boolean = TouchSession
     TouchSession.refresh()
 }
 
+private data class QuickTile(val label: String, val icon: ImageVector, val onClick: () -> Unit, val on: Boolean? = null, val enabled: Boolean = true)
+
 @Composable
-private fun Tiles(nav: QuickMenuNav, statsOn: Boolean, onItemSelected: (Int) -> Boolean) {
+private fun Tiles(nav: QuickMenuNav, statsOn: Boolean, fishing: Boolean, low: Boolean, onItemSelected: (Int) -> Boolean) {
     val context = LocalContext.current
     val attached = TouchSession.attached
     var wheel by remember { mutableStateOf(TouchSettings.bool(context, TouchOption.WHEEL)) }
@@ -203,25 +213,32 @@ private fun Tiles(nav: QuickMenuNav, statsOn: Boolean, onItemSelected: (Int) -> 
         onDispose(stop)
     }
 
-    Column(Modifier.padding(horizontal = PanelSide), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FwTile(stringResource(R.string.keyboard), FwIcons.Keyboard, { if (onItemSelected(QuickMenuAction.KEYBOARD)) nav.close() }, nav.first.weight(1f).fillMaxHeight())
+    val tiles = listOfNotNull(
+        QuickTile(stringResource(R.string.keyboard), FwIcons.Keyboard, { if (onItemSelected(QuickMenuAction.KEYBOARD)) nav.close() }),
+        QuickTile(stringResource(R.string.fw_paste), FwIcons.Paste, { if (onItemSelected(QuickMenuAction.PASTE)) nav.close() }),
+        QuickTile(stringResource(R.string.fw_qm_fix_stick), FwIcons.FixStick, { TouchSession.reload(); nav.close() }, enabled = attached),
+        QuickTile(stringResource(R.string.fw_qm_touch_ui), FwIcons.Touch, { TouchSession.openHub(); nav.close() }, enabled = attached),
+        QuickTile(stringResource(R.string.fw_touch_wheel), FwIcons.Layout, { wheel = !wheel; setActionBars(context, wheel) }, on = wheel, enabled = attached),
+        QuickTile(stringResource(R.string.fw_qm_stats), FwIcons.Stats, { onItemSelected(QuickMenuAction.PERFORMANCE_HUD) }, on = statsOn),
+        QuickTile(stringResource(R.string.fw_qm_voice), FwIcons.Mic, { voice = !voice; setVoice(context, voice) }, on = voice, enabled = attached),
+        QuickTile(stringResource(R.string.fw_qm_idle_saver), FwIcons.IdleSaver, { saver = !saver; TouchSettings.setBatterySaver(context, saver) }, on = saver),
+        // The layout is the touch addon's, so it waits for that. Edit Mode's box would keep the places of the other screen.
+        if (fishing) QuickTile(stringResource(R.string.fw_fishing_mode), FwIcons.Fishing, { FishingMode.set(!FishingMode.on); nav.close() }, on = FishingMode.on, enabled = attached && TouchSession.mode == SessionMode.TOUCH && TouchSession.beacon?.edit != true) else null,
+    )
 
-            FwTile(stringResource(R.string.fw_paste), FwIcons.Paste, { if (onItemSelected(QuickMenuAction.PASTE)) nav.close() }, Modifier.weight(1f).fillMaxHeight())
-
-            FwTile(stringResource(R.string.fw_qm_fix_stick), FwIcons.FixStick, { TouchSession.reload(); nav.close() }, Modifier.weight(1f).fillMaxHeight(), enabled = attached)
-
-            FwTile(stringResource(R.string.fw_qm_touch_ui), FwIcons.Touch, { TouchSession.openHub(); nav.close() }, Modifier.weight(1f).fillMaxHeight(), enabled = attached)
-        }
-
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FwTile(stringResource(R.string.fw_touch_wheel), FwIcons.Layout, { wheel = !wheel; setActionBars(context, wheel) }, Modifier.weight(1f).fillMaxHeight(), on = wheel, enabled = attached)
-
-            FwTile(stringResource(R.string.fw_qm_stats), FwIcons.Stats, { onItemSelected(QuickMenuAction.PERFORMANCE_HUD) }, Modifier.weight(1f).fillMaxHeight(), on = statsOn)
-
-            FwTile(stringResource(R.string.fw_qm_voice), FwIcons.Mic, { voice = !voice; setVoice(context, voice) }, Modifier.weight(1f).fillMaxHeight(), on = voice, enabled = attached)
-
-            FwTile(stringResource(R.string.fw_qm_idle_saver), FwIcons.IdleSaver, { saver = !saver; TouchSettings.setBatterySaver(context, saver) }, Modifier.weight(1f).fillMaxHeight(), on = saver)
+    // Two rows of four, or three of three: full either way.
+    val columns = if (fishing) 3 else 4
+    BoxWithConstraints(Modifier.padding(horizontal = PanelSide)) {
+        val labelSize = tileLabelSize(tiles.map { it.label }, (maxWidth - 8.dp * (columns - 1)) / columns)
+        Column(verticalArrangement = Arrangement.spacedBy(if (low) 4.dp else 8.dp)) {
+            tiles.chunked(columns).forEachIndexed { row, inRow ->
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    inRow.forEachIndexed { index, (label, icon, onClick, on, enabled) ->
+                        val focus = if (row + index == 0) nav.first else Modifier
+                        FwTile(label, icon, onClick, focus.weight(1f).fillMaxHeight(), on, enabled, labelSize, low)
+                    }
+                }
+            }
         }
     }
 }

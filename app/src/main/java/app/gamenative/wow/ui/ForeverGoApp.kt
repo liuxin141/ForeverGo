@@ -57,6 +57,7 @@ import app.gamenative.ui.screen.wow.BattleNetCredentialDialog
 import app.gamenative.wow.debug.DevScreens
 import app.gamenative.wow.install.InstallController
 import app.gamenative.wow.install.InstallUiState
+import app.gamenative.wow.GameCloser
 import app.gamenative.wow.ui.addons.AddonsRoute
 import app.gamenative.wow.ui.addons.addonsControllerFor
 import app.gamenative.wow.ui.components.FwArtBackground
@@ -97,8 +98,17 @@ fun ForeverGoApp(
     val launcher = remember { LauncherController(context, scope, onPreparation) { NextPlay.pending = false; onLaunch(it) }.also { if (BuildConfig.DEV) DevScreens.launcher = it } }
     val nav = rememberNavController()
     var showLoginDialog by remember { mutableStateOf(false) }
-    val addonsNow = remember(launcher.gamePath, launcher.files.product) { addonsControllerFor(launcher.gamePath, launcher.files.product, scope, context) }
+    val addonsNow = remember(launcher.gamePath, launcher.files.product) {
+        addonsControllerFor(launcher.gamePath, launcher.files.product, scope, context) { launcher.isLaunching || PluviaApp.xEnvironment != null || PluviaApp.keepAlive || GameCloser.closing }
+    }
     LaunchedEffect(addonsNow) { addonsNow?.refreshInstalled() }
+    // Set once it is known whether opening the app starts the game.
+    var started by remember { mutableStateOf(false) }
+    val idle = started && !launcher.busy && !GameCloser.closing
+    LifecycleResumeEffect(addonsNow, idle) {
+        if (idle) addonsNow?.updateOnOpen()
+        onPauseOrDispose {}
+    }
     // The nav graph is built once, so destinations read this state instead of capturing a stale value.
     val addonsState = rememberUpdatedState(addonsNow)
 
@@ -113,6 +123,7 @@ fun ForeverGoApp(
         // Addon manager mode is gone: a device that had it on starts as the launcher. Only its prefs go, never that install's files.
         context.getSharedPreferences("wow_settings", Context.MODE_PRIVATE).edit().remove("addon_mode").remove("addon_mode_folder").remove("addon_mode_version").apply()
         launcher.start()
+        started = true
     }
     LifecycleResumeEffect(launcher.gamePath) {
         launcher.onResume()

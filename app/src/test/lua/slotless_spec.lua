@@ -23,8 +23,10 @@ local function frame(kind)
 	function f:IsVisible() return self.shown end
 	return f
 end
-CreateFrame = function(kind, _, _, template) local f = frame(kind) f.template = template return f end
+local made = {}
+CreateFrame = function(kind, _, _, template) local f = frame(kind) f.template = template made[#made + 1] = f return f end
 InCombatLockdown = function() return combat end
+GetTime = function() return 50 end
 GetCursorInfo = function() if cursor then return cursor[1], cursor[2], cursor[3], cursor[4] end end
 ClearCursor = function() cursor = nil end
 UIErrorsFrame = { AddMessage = function(_, m) errors[#errors + 1] = m end }
@@ -170,6 +172,99 @@ do
 	eq(stored.kind, "spell") eq(stored.id, 18990) eq(stored.name, "Brown Kodo") eq(cursor, nil) eq(b.attrs.type, "spell") eq(b.attrs.spell, "Brown Kodo")
 	cursor = { "mount", 8, 2 } eq(S.FromCursor(), nil, "an unknown mount") cursor = nil
 	C_Spell.GetSpellName, C_MountJournal = names, nil
+	S.Set(b, POTION)
+end
+
+-- Issue #54. Improved Ghost Wolf puts 1238640 in Ghost Wolf's (2645) place and the spellbook lists 1238640. The game ignores that
+-- one cast by ID, so the button casts the spell it replaced. Another rank is never taken for one.
+do
+	local names, talent = C_Spell.GetSpellName, true
+	C_Spell.GetSpellName = function(id) return (id == 2645 or id == 1238640) and "Ghost Wolf" or names(id) end
+	C_Spell.GetBaseSpell = function(id) return talent and id == 1238640 and 2645 or id == 6547 and 772 or id end
+	C_Spell.GetSpellSubtext = function(id) return ({ [772] = "Rank 1", [6547] = "Rank 2" })[id] or "" end
+	local wolf = S.FromBook({ spell = 1238640, name = "Ghost Wolf" })
+	assert(S.Set(b, wolf)) eq(b.attrs.type, "spell") eq(b.attrs.spell, 2645, "casts the replaced spell")
+	eq(b.icon.texture, "spell1238640", "shows the talent's") eq(wolf.id, 1238640) eq(S.Key(wolf), "id:1238640", "still marked as placed")
+	eq(S.Attributes({ kind = "spell", id = 6547 }).spell, 6547, "a rank by its own ID")
+	eq(S.Attributes({ kind = "spell", id = 2645 }).spell, 2645, "the trained spell as it is")
+	talent = false eq(S.Attributes(wolf).spell, 2645, "still casts after the talent is gone")
+
+	-- Saved by an older version, and the client learns of the talent after the button was set: right from then on, not in combat.
+	local old, before = { kind = "spell", id = 1238640 }, dirty
+	S.Set(b, old) eq(b.attrs.spell, 1238640)
+	talent = true combat = true ns.Fire("SPELLS_CHANGED") eq(b.attrs.spell, 1238640, "waits for combat to end")
+	combat = false jobs["slotless:spells"]() eq(b.attrs.spell, 2645) eq(old.base, 2645) eq(dirty, before + 1, "saved")
+	ns.Fire("SPELLS_CHANGED") eq(dirty, before + 1, "once")
+
+	-- Without C_Spell.GetBaseSpell: C_SpellBook's function, then the old global.
+	local find = C_Spell.GetBaseSpell
+	local function casts() return S.Attributes({ kind = "spell", id = 1238640 }).spell end
+	C_Spell.GetBaseSpell, C_SpellBook = nil, { FindBaseSpellByID = find } eq(casts(), 2645, "C_SpellBook")
+	C_SpellBook, FindBaseSpellByID = nil, find eq(casts(), 2645, "the global")
+	eq(S.Attributes({ kind = "spell", id = 6547 }).spell, 6547, "a rank by its own ID there too")
+
+	-- The Debug Log: nothing while it is off, then each line once.
+	local lines = {}
+	ns.Debug = function(part, text, level, private) lines[#lines + 1] = table.concat({ part, level, tostring(private), text }, " ") end
+	casts() eq(#lines, 0, "logging is off")
+	ns.debugOn = true casts() casts() eq(#lines, 1, "once") eq(lines[1], "button I true spell 1238640 casts as 2645")
+	talent = false S.Attributes(wolf) eq(lines[2], "button I true spell 1238640 casts as 2645, remembered")
+	S.Attributes(REND_1) eq(#lines, 2, "nothing for a spell cast as it is")
+	FindBaseSpellByID = nil eq(casts(), 1238640) casts() eq(#lines, 3) eq(lines[3], "button W nil no API for the spell a talent replaced")
+	ns.debugOn, ns.Debug = nil, nil
+	C_Spell.GetSpellName, C_Spell.GetBaseSpell, C_Spell.GetSpellSubtext = names, nil, nil
+	S.Set(b, POTION)
+end
+
+-- More spells like Ghost Wolf (#54): what the button holds must be something the game casts.
+do
+	local names, book = C_Spell.GetSpellName, C_SpellBook
+	local NAMES = { [1238640] = "Ghost Wolf", [2645] = "Ghost Wolf", [5782] = "Fear", [403828] = "Menace", [1752] = "Sinister Strike", [1757] = "Sinister Strike",
+		[1240193] = "Slam", [1310196] = "Slam", [1464] = "Slam", [1310197] = "Slam", [5487] = "Bear Form", [9634] = "Dire Bear Form", [688] = "Summon Imp" }
+	local BASE = { [1238640] = 2645, [403828] = 5782, [1310196] = 1240193, [1310197] = 1464 }
+	local RANKS = { [5782] = "Rank 1", [1752] = "Rank 1", [1757] = "Rank 2", [1240193] = "Rank 1", [1310196] = "Rank 1", [1464] = "Rank 2", [1310197] = "Rank 2" }
+	local talent, known, byName = true, {}, {}
+	C_Spell.GetSpellName = function(id) return NAMES[id] or names(id) end
+	C_Spell.GetBaseSpell = function(id) return talent and BASE[id] or id end
+	C_Spell.GetOverrideSpell = function(id) for now, base in pairs(BASE) do if talent and base == id then return now end end return id end
+	C_Spell.GetSpellSubtext = function(id) return RANKS[id] or "" end
+	C_Spell.GetSpellInfo = function(name) return byName[name] and { spellID = byName[name] } or nil end
+	C_SpellBook = { IsSpellKnownOrInSpellBook = function(id, bank) return known[id] == (bank or 0) end }
+	local function casts(id) return S.Attributes({ kind = "spell", id = id }).spell end
+
+	-- A swap to a spell with another name and rank text is still a swap.
+	known[5782] = 0 eq(casts(403828), 5782, "Menace casts through Fear")
+
+	-- A new rank takes the old one's place: the button moves along, out of combat, and what it shows with it.
+	known[1752] = 0 byName["Sinister Strike"] = 1752
+	local strike = { kind = "spell", id = 1752 }
+	S.Set(b, strike) eq(b.attrs.spell, 1752, "the known rank")
+	known[1752], known[1757], byName["Sinister Strike"] = nil, 0, 1757
+	combat = true ns.Fire("SPELLS_CHANGED") eq(b.attrs.spell, 1752, "not in combat")
+	combat = false jobs["slotless:spells"]() eq(b.attrs.spell, 1757, "the rank that replaced it") eq(b.icon.texture, "spell1757") eq(strike.id, 1752, "the entry stays")
+	known[1752] = 0 eq(casts(1752), 1752, "a lower rank the player still knows stays that rank")
+	-- Trained while a talent swaps both ranks: the new rank's trained spell.
+	known[1464], byName.Slam = 0, 1310197 eq(casts(1310196), 1464, "Slam with Improved Slam")
+	known[9634] = 0 eq(casts(5487), 9634, "Bear Form becomes Dire Bear Form")
+	known[688] = 1 byName["Summon Imp"] = 1757 eq(casts(688), 688, "a spell the pet knows is left alone")
+	known[688] = nil byName["Summon Imp"] = nil eq(casts(688), 688, "unlearned: nothing to put in its place")
+
+	-- What a button shows is what it casts now: the talent's version while there is one, a Max spell's newest rank.
+	known[2645] = 0
+	local wolf = { kind = "spell", id = 1238640 }
+	S.Set(b, wolf) eq(b.icon.texture, "spell1238640") eq(S.SpellOf(wolf), 1238640)
+	talent = false ns.Fire("SPELLS_CHANGED") eq(b.attrs.spell, 2645) eq(b.icon.texture, "spell2645", "the talent is gone") eq(S.SpellOf(wolf), 2645)
+	eq(S.SpellOf({ kind = "spell", id = 1752, name = "Sinister Strike", max = true }), 1757, "Max")
+	C_Spell.GetSpellName, C_SpellBook = names, book
+	C_Spell.GetBaseSpell, C_Spell.GetOverrideSpell, C_Spell.GetSpellSubtext, C_Spell.GetSpellInfo = nil, nil, nil, nil
+
+	-- A toy in the Toy Box is in no bag, and still usable.
+	local count = C_Item.GetItemCount
+	C_Item.GetItemCount = function() return 0 end
+	S.Set(b, { kind = "item", id = 1973 }) eq(b.icon.colour[1], 0.4, "an item that is gone is grey")
+	PlayerHasToy = function(id) return id == 1973 end
+	S.Update(b) eq(b.icon.colour[1], 1, "a toy is not")
+	C_Item.GetItemCount, PlayerHasToy = count, nil
 	S.Set(b, POTION)
 end
 
@@ -366,5 +461,89 @@ do
 	GetActionInfo = function() return "macro", 1 end eq(S.FromSlot(5).body, "w")
 	account[1].name = "FG:Sit" changed() eq(S.MacroEntry("FG:Sit", 1).body, nil)
 	S.Pickup(old) eq(cursor[2], 2, "picked up by index") cursor = nil
+end
+
+-- What a button held is gone: a tap says so once, in the game's red text, and changes nothing. What only can't be used now is
+-- the game's to say.
+do
+	local FIELDS = { "C_SpellBook", "C_MountJournal", "C_Timer", "GetNumMacros", "GetMacroInfo", "PlayerHasToy", "GetTime" }
+	local saved, timers, clock, reply = {}, {}, 100, nil
+	for _, name in ipairs(FIELDS) do saved[name] = _G[name] end
+	local spells, counts, worn, toys, list, collected = { [772] = true }, { [929] = 1 }, {}, {}, { "Mine", "FG:Sit" }, true
+	GetTime = function() return clock end
+	C_Timer = { After = function(wait, fn) assert(wait <= 0.1, "no noticeable delay") timers[#timers + 1] = fn end }
+	C_SpellBook = { IsSpellKnownOrInSpellBook = function(id, bank) return not bank and spells[id] or false end }
+	C_MountJournal = {
+		GetMountFromSpell = function(id) return id == 18990 and 7 or nil end,
+		GetMountInfoByID = function() return "Brown Kodo", 18990, 1, false, true, 1, false, false, nil, false, collected end,
+	}
+	local itemCount = C_Item.GetItemCount
+	C_Item.GetItemCount, C_Item.IsEquippedItem = function(id) return counts[id] or 0 end, function(id) return worn[id] or false end
+	PlayerHasToy = function(id) return toys[id] or false end
+	GetNumMacros = function() return #list, 0 end
+	GetMacroInfo = function(i) for n, name in ipairs(list) do if i == n or i == name then return name, "icon", "/sit" end end end
+
+	-- One whole tap: the game's answer (reply) comes in the click. Returns the messages it brought.
+	local function tap(button)
+		errors, timers, clock = {}, {}, clock + 5
+		button.scripts.PreClick(button, "LeftButton")
+		if reply then ns.Fire(reply, "player") end
+		button.scripts.PostClick(button, "LeftButton")
+		for _, fn in ipairs(timers) do fn() end
+		return table.concat(errors, "|")
+	end
+	local function copy(t) local out = {} for k, v in pairs(t) do out[k] = v end return out end
+	local function same(a, was, what)
+		for k, v in pairs(a) do eq(v, was[k], what .. " " .. tostring(k)) end
+		for k in pairs(was) do assert(a[k] ~= nil, what .. " lost " .. tostring(k)) end
+	end
+	local SPELL, ITEM, MACRO = "You no longer have this spell", "You no longer have this item", "You no longer have this macro"
+	local rend, max = { kind = "spell", id = 772, name = "Rend" }, { kind = "spell", id = 772, name = "Rend", max = true }
+	local potion, mine, go = { kind = "item", id = 929 }, { kind = "macro", id = "Mine" }, { kind = "macro", id = "FG:Sit" }
+	local kodo = { kind = "spell", id = 18990, name = "Brown Kodo" }
+	local cases = { { rend, SPELL }, { max, SPELL }, { potion, ITEM }, { mine, MACRO }, { go, MACRO }, { kodo, "You no longer have this mount" } }
+	ns.Fire("UPDATE_MACROS")
+	for _, case in ipairs(cases) do
+		S.Set(b, case[1]) eq(tap(b), "", "still there")
+		usable, noMana, inRange = false, true, false eq(tap(b), "", "only unusable now") usable, noMana, inRange = true, false, true
+	end
+	spells, counts, list, collected = {}, {}, {}, false
+	ns.Fire("UPDATE_MACROS") ns.Fire("SPELLS_CHANGED")
+	for _, case in ipairs(cases) do
+		local entry, text = case[1], case[2]
+		S.Set(b, entry)
+		local attrs, data, before = copy(b.attrs), copy(entry), dirty
+		eq(tap(b), text, "once") eq(tap(b), text, "each tap")
+		combat = true eq(tap(b), text, "in combat") combat = false
+		-- The game spoke itself, or cast it after all.
+		reply = "UI_ERROR_MESSAGE" eq(tap(b), "", "the game's own message only") reply = "UNIT_SPELLCAST_SENT" eq(tap(b), "", "it was cast") reply = nil
+		same(b.attrs, attrs, "attribute") same(entry, data, "entry") eq(dirty, before, "nothing saved") eq(S.Get(b), entry) eq(b.shown, true)
+		-- Edit Mode clears "type": the tap ran nothing.
+		b.attrs.type = nil eq(tap(b), "", "Edit Mode") b.attrs.type = attrs.type
+	end
+	S.Set(b, potion)
+	worn[929] = true eq(tap(b), "", "equipped") worn[929] = nil
+	toys[929] = true eq(tap(b), "", "a toy") toys[929] = nil
+	cursor = { "item", 930 } eq(tap(b), "", "a tap that drops something") eq(stored.id, 930) cursor = nil
+	S.Clear(b) eq(tap(b), "", "an empty button")
+	S.Set(b, { kind = "action", id = 157 }) eq(tap(b), "", "the game's own slot")
+	C_SpellBook = nil ns.Fire("SPELLS_CHANGED") S.Set(b, rend) eq(tap(b), "", "a client that can't tell")
+	C_Item.GetItemCount, C_Item.IsEquippedItem = itemCount, nil
+	for _, name in ipairs(FIELDS) do _G[name] = saved[name] end
+end
+-- Pictures between the game's events: on the next frame after one, on the next poll for a button that was hidden then, and once a second.
+do
+	local poller
+	for _, f in ipairs(made) do if f.kind == "Frame" and f.scripts.OnUpdate then poller = f end end
+	local look, texture = "stance", C_Spell.GetSpellTexture
+	C_Spell.GetSpellTexture = function() return look end
+	local function pass(dt) poller.scripts.OnUpdate(poller, dt) end
+	S.buttons = { b }
+	S.Set(b, REND_1) pass(1) eq(b.icon.texture, "stance")
+	look = "wolf" ns.Fire("UPDATE_SHAPESHIFT_FORM") pass(0.01) eq(b.icon.texture, "wolf", "a form, on the next frame")
+	look, b.shown = "stance", false ns.Fire("SPELL_UPDATE_USABLE") pass(0.01) eq(b.icon.texture, "wolf", "hidden")
+	b.shown = true pass(0.2) eq(b.icon.texture, "stance", "shown again")
+	look = "quiet" pass(0.2) eq(b.icon.texture, "stance", "no event") pass(0.9) eq(b.icon.texture, "quiet", "within a second")
+	C_Spell.GetSpellTexture = texture
 end
 print("slotless_spec ok")

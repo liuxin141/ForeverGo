@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">コピーを削除中…</string>
     <string name="fw_storage_delete_failed">コピーを削除できませんでした: %1$s</string>
     <string name="fw_storage_needs_access">共有ストレージとの間でコピーするには \"すべてのファイルへのアクセス\" が必要です。ゲームがアプリのストレージに移る場合は、あとで権限をオフにできます。</string>
+    <string name="fw_drive_needs_restart">この USB ドライブは、ForeverGo を再起動すると使えるようになります。</string>
+    <string name="fw_restart_app">ForeverGo を再起動</string>
     <string name="fw_storage_blocked_game">先にゲームを終了してください。</string>
     <string name="fw_storage_blocked_download">先にダウンロードを完了するかキャンセルしてください。</string>
     <string name="fw_storage_blocked_busy">ForeverGo の処理が終わるまでお待ちください。</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">自分で追加</string>
     <string name="fw_driver_note_newer">新しめ</string>
     <string name="fw_driver_note_newest">最新</string>
+    <string name="fw_driver_note_untested">未テスト</string>
     <string name="fw_wrapper_tip">ゲームとドライバをつなぐ</string>
     <string name="fw_fine_tuning">詳細調整</string>
     <string name="fw_fine_tuning_changed">%1$d 件変更</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">ヒントを表示</string>
     <string name="fw_set_next_play">次のプレイから反映</string>
     <string name="fw_set_play_with">操作方法</string>
+    <string name="fw_set_extra_modes">追加モード</string>
     <string name="fw_set_play_with_tip">自動はコントローラー接続で切り替え</string>
     <string name="fw_set_touch_controls_tip">スティック、ボタン、サイズ</string>
     <string name="fw_set_touch_ui">タッチ向けのゲーム画面と HUD</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">GitHub を開きます</string>
     <string name="fw_set_credits">クレジットとライセンス</string>
     <string name="fw_set_credits_tip">ForeverGo の土台となるプロジェクト</string>
+    <string name="fw_set_license_texts">ライセンス全文</string>
 </resources>

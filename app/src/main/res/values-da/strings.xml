@@ -188,6 +188,7 @@
     <string name="fw_account">Konto</string>
     <string name="fw_account_name">Kontonavn</string>
     <string name="fw_add_addon">Tilføj addon</string>
+    <string name="fw_reload">Genindlæs</string>
     <string name="fw_add_addon_explanation">Indsæt et link til et GitHub-repository, eller vælg .zip-filen til et CurseForge- eller GitHub-addon på denne enhed.</string>
     <string name="fw_add_an_addon">Tilføj et addon</string>
     <string name="fw_addon_accept">Acceptér</string>
@@ -204,15 +205,15 @@
     <string name="fw_addon_job_downloading">Henter %1$s MB</string>
     <string name="fw_addon_job_downloading_of">Henter %1$s af %2$s MB</string>
     <string name="fw_addon_job_failed">Mislykkedes</string>
+    <string name="fw_addon_updated">Opdateret</string>
+    <string name="fw_addon_auto_update">Opdater addons automatisk</string>
+    <string name="fw_addon_auto_update_tip">Når ForeverGo åbner</string>
+    <string name="fw_addon_favorite">Favorit</string>
+    <string name="fw_addon_discontinued">Udgået</string>
     <string name="fw_addon_job_failed_because">Sidste forsøg mislykkedes: %1$s</string>
     <string name="fw_addon_job_percent">%1$d%%</string>
     <string name="fw_addon_job_queued">I kø</string>
     <string name="fw_addon_job_unpacking">Udpakker</string>
-    <string name="fw_addon_jobs_failed">%1$d mislykkedes (%2$s)</string>
-    <string name="fw_addon_jobs_installed">%1$d installeret</string>
-    <string name="fw_addon_jobs_installing">Installerer addons · %1$d af %2$d færdige</string>
-    <string name="fw_addon_jobs_updated">%1$d opdateret</string>
-    <string name="fw_addon_jobs_updating">Opdaterer addons · %1$d af %2$d færdige</string>
     <string name="fw_addon_linking">Forbinder %1$s</string>
     <string name="fw_addon_not_linked">Ikke forbundet</string>
     <string name="fw_addon_downloads">%1$s downloads</string>
@@ -223,7 +224,6 @@
     <string name="fw_addon_sites_unreachable">Kunne ikke nå addon-siderne. Tjek din forbindelse.</string>
     <string name="fw_addon_curseforge_unavailable">CurseForge-søgning er ikke tilgængelig lige nu. Du kan stadig tilføje en addon fra et GitHub-link med +-knappen.</string>
     <string name="fw_addon_suggestion">Forbind til %1$s af %2$s (CurseForge)?</string>
-    <string name="fw_addon_updating">Opdaterer %1$s</string>
     <string name="fw_addon_version_unknown">Ingen spilversion angivet. Det virker måske ikke i %1$s.</string>
     <string name="fw_addon_version_unknown_forever">Ingen spilversion angivet. Det virker måske ikke i Forever.</string>
     <string name="fw_addons">Addons</string>
@@ -272,6 +272,8 @@
     <string name="fw_browser_login_insecure">Loginsidens sikre forbindelse kunne ikke bekræftes.</string>
     <string name="fw_browser_login_launching">Starter WoW med Battle.net-sessionen…</string>
     <string name="fw_browser_login_load_failed">Loginsiden kunne ikke indlæses. Tjek din forbindelse, og prøv igen.</string>
+    <string name="fw_browser_login_code_app">Bruger du en kode fra Battle.net-appen? Åbn den app først, og vent, til den er logget ind.</string>
+    <string name="fw_browser_login_sent_back">Battle.net sendte dig tilbage. Indtast din adgangskode igen, og brug en ny kode, eller vælg sms.</string>
     <string name="fw_browser_login_no_build">Kan ikke læse den installerede spilversion til browserlogin.</string>
     <string name="fw_browser_login_no_drive">Kan ikke finde spildrevet til browserlogin.</string>
     <string name="fw_browser_login_page_failed">Battle.net kunne ikke fuldføre denne loginside. Prøv igen senere.</string>
@@ -736,7 +738,7 @@
     <string name="fw_tuning_shader_hud_detail">DXVK viser en note i spillet, mens den kompilerer shadere.</string>
     <string name="fw_about_made_by">ForeverGo er lavet af HouseLegend</string>
     <string name="fw_about_built_on">Bygget på</string>
-    <string name="fw_about_built_on_note">ForeverGo bygger på disse open source-projekter, alle under GPL-3.0. Tak til alle, der har bygget dem.</string>
+    <string name="fw_about_built_on_note">ForeverGo bygger på disse open source-projekter. Tak til alle, der har bygget dem.</string>
     <string name="fw_more_turnip">Flere Turnip-versioner</string>
     <string name="fw_turnip_note">Eksperimentelle downloads til denne GPU-profil. Vælg en installeret driver ovenfor for at prøve den ved næste start. Brug Automatisk for at fortryde ændringen.</string>
     <string name="fw_turnip_confirm">Hent %1$s fra %2$s på GitHub? Dette tilføjer tredjeparts grafikkode. ForeverGo tjekker filen før installation. Den kan forårsage frysninger eller renderingsfejl, når den er valgt. Din nuværende driver forbliver valgt.</string>

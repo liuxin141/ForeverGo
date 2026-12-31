@@ -112,7 +112,9 @@ local wheelEl, hudEl = newFrame("wheelEl"), newFrame("hudEl")
 local elements = { { id = "wheel", frame = wheelEl }, { id = "mic", frame = hudEl } }
 local shownBags = {}
 local keys
-local ns = {
+local ns
+ns = {
+	Fishing = function() return false end, CutoutTop = function() return 0 end, SheetBottom = function() return ns.Dp(10) end,
 	WINDOW_SCALE_MIN = 0.7,
 	Buttons = { latchEdges = function() if keys then return keys[1], keys[2] end end },
 	BagsShown = function() return shownBags end,
@@ -187,6 +189,7 @@ ForeverGoUI = ns
 
 ForeverGoUI = ns
 assert(loadfile("app/src/main/assets/wow/addons/ForeverGo_Touch/Windows.lua"))("ForeverGo", ns)
+assert(ns.SHEET_ALPHA == 0.25, "for the fishing row")
 fire("PLAYER_LOGIN")
 for _, f in ipairs(created) do if f.click then poller = f end end
 assert(poller, "poller frame")
@@ -323,6 +326,28 @@ do
 	ns.Wheel, ns.GridSpot = nil, nil
 end
 
+-- Upright neither of them is beside the talents: they are as wide as any other window there, and the bags hear how far down a window goes.
+do
+	local own, W = _G.ClassTalentFrame, ns.Screen()
+	local wasFishing, moved = ns.Fishing, 0
+	ns.Fishing, ns.LayoutBags = function() return true end, function() moved = moved + 1 end
+	ns.Wheel = { GEO = {}, Reach = function() return 300 end }
+	_G.MinimapCluster = { GetLeft = function() return W * 0.6 end }
+	own.w = 2400
+	blizzShow(own)
+	assert(math.abs(panelRight - (W - ns.Dp(16))) < 1e-6, "talents over the whole width upright " .. panelRight)
+	blizzHide(own)
+	moved, char.bottom = 0, 100
+	blizzShow(char)
+	local _, H = ns.Screen()
+	assert(math.abs(ns.PanelBottom() - (H - 100 * char.scale)) < 1e-6 and moved == 1, "the bags go under the window")
+	tick()
+	assert(moved == 1, "once")
+	blizzHide(char)
+	assert(ns.PanelBottom() == nil and moved == 2, "and back up")
+	ns.Fishing, ns.LayoutBags, ns.Wheel, _G.MinimapCluster, char.bottom = wasFishing, nil, nil, nil, nil
+end
+
 -- width from the layout attribute when Blizzard set one (read only)
 char.attrs["UIPanelLayout-width"] = 400
 blizzShow(char)
@@ -438,6 +463,9 @@ side.shown = false
 tick()
 fire("FWT_SETTING", "windowScale")
 assert(map.scale > withSide, "refit without the panel")
+side.shown = true
+poller.click(poller, 0.001)
+assertMap(map, 1098, 500, 1468, "a side panel that opens beside an open window, in the same frame")
 side.shown, side.right = true, 100 + 1098 + 800
 fire("FWT_SETTING", "windowScale")
 assertMap(map, 1098, 500, 1898, "wide side panel")

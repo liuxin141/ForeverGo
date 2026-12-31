@@ -21,15 +21,17 @@ import app.gamenative.wow.FrameGenReport
 import app.gamenative.wow.FrameGeneration
 import app.gamenative.wow.GameGraphicsPresets
 import app.gamenative.wow.GraphicsDrivers
+import app.gamenative.wow.GameScreen
 import app.gamenative.wow.WrapperSettings
-import app.gamenative.wow.GAMENATIVE_WRAPPER
 import app.gamenative.wow.ProtonMouseFix
 import app.gamenative.wow.STANDARD_WRAPPER
+import app.gamenative.wow.isGameNativeWrapper
 import app.gamenative.wow.GraphicsWrapper
 import app.gamenative.wow.GraphicsOption
 import app.gamenative.wow.GraphicsPlan
 import app.gamenative.wow.DriverKind
 import app.gamenative.wow.PanVk
+import app.gamenative.wow.TurnipCatalog
 import app.gamenative.wow.afterPanVkProbe
 import app.gamenative.wow.canUseTurnip
 import app.gamenative.wow.driverKind
@@ -203,6 +205,12 @@ internal data class GpuProfile(
         val ADRENO_85X = GpuProfile("System", "", "1280x720", "Adreno 850", "Adreno 850 or newer")
 
         /**
+         * Adreno 845 (Snapdragon 8 Elite Gen 6, e.g. Xiaomi 18 Pro): the device's own driver, because neither bundled V32 has
+         * this chip's id. The flags are for a Turnip the player picks, the same as on the other 8xx.
+         */
+        val ADRENO_845 = GpuProfile("System", "noconform,sysmem", "1280x720", "Adreno 845", "Snapdragon 8 Elite Gen 6 / Adreno 845")
+
+        /**
          * An Adreno without a profile of its own, such as the 710, 720 and 732, or one whose renderer gives no [model].
          * It runs on the 740's settings but isn't named or treated as a confirmed 740.
          */
@@ -275,6 +283,7 @@ internal data class GpuProfile(
             val board = if (model == null) hardware else ""
             return when {
                 isAdreno85x(renderer) -> ADRENO_85X
+                model == "845" -> ADRENO_845
                 model == "830" || chip.contains("SM8750", true) -> ADRENO_830
                 model == "840" || chip.contains("SM8850", true) -> ADRENO_840
                 // "sun" is the 8 Elite's board name. A chip we know under another name wins over it.
@@ -314,7 +323,7 @@ internal fun graphicsDriverConfig(
     val memory = options[GraphicsOption.MEMORY]?.toIntOrNull()?.let { if (gpu.maxDeviceMemory > 0) minOf(it, gpu.maxDeviceMemory) else it }
         ?: listOf(gpu.maxDeviceMemory, ramCapMb).filter { it > 0 }.minOrNull() ?: 0
     return "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=${options[GraphicsOption.BCN] ?: "auto"},quality=high" +
-        (if (resolveWrapper(gpu, wrapper) == GAMENATIVE_WRAPPER) {
+        (if (isGameNativeWrapper(resolveWrapper(gpu, wrapper))) {
             // The renderer applies the vendor exclusions before enabling the external compute layer.
             ",bcnEmulationType=compute,bcnEmulationCache=${if (options[GraphicsOption.TEXTURE_CACHE] == "off") 0 else 1},gpuName=Device"
         } else "") +
@@ -384,6 +393,17 @@ internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int
     return "${(width / 2).roundToInt() * 2}x${(height / 2).roundToInt() * 2}"
 }
 
+/**
+ * The most the game may draw. It never goes past the resolution in its config, even when its window grows, so this has
+ * room for any shape of the same pixel count from square to 2.5:1 (a foldable opened or closed while playing).
+ */
+internal fun largestScreenSize(screenSize: String): String {
+    val (width, height) = screenSize.split("x").map { it.toInt() }
+    val square = sqrt(width.toFloat() * height)
+    fun even(v: Float) = (v / 2).roundToInt() * 2
+    return "${maxOf(width, even(square * sqrt(2.5f)))}x${maxOf(height, even(square))}"
+}
+
 internal suspend fun prepareLaunch(
     context: Context,
     gameRoot: File,
@@ -394,6 +414,8 @@ internal suspend fun prepareLaunch(
 ): String {
     val onStatus: (String) -> Unit = { onProgress(it, -1f) }
     app.gamenative.wow.debug.DebugSessions.gameStarts(context)
+    app.gamenative.wow.FishingMode.gameStarts(context)
+    app.gamenative.wow.VirtualPadMode.gameStarts(context)
     // On an SD card set up as internal storage (/mnt/expand/<id>/...) the game's display socket path is too long for
     // Linux, so the game would close as it opens its window (#70). Say so instead.
     check(fitsSocketPath(xSocketPath(ImageFs.find(context).rootDir))) { context.getString(R.string.fw_adopted_storage_path_too_long) }
@@ -424,7 +446,7 @@ internal suspend fun prepareLaunch(
     // Touch mode moves through the virtual pad's analog stick, which WoW only reads with gamepad input on.
     val gamePadEnable = if (touch || wasTouch) "1" else null
     try {
-        ensureGameConfig(gameRoot, product, screenSize, gamePadEnable)
+        ensureGameConfig(gameRoot, product, GameScreen.startSize(context, screenSize), gamePadEnable)
         if (GameGraphicsPresets.applyPendingIfAny(context, gameRoot, product) == GameGraphicsPresets.Result.FAILED) {
             app.gamenative.ui.util.SnackbarManager.show(context.getString(R.string.fw_preset_failed))
             app.gamenative.wow.ui.NextPlay.pending = true
@@ -569,7 +591,7 @@ internal fun graphicsEnvironment(
         if (kind == DriverKind.OTHER && !noShaderCache) append(" DXVK_VK_PIPELINE_CACHE=1")
         if (kind == DriverKind.TURNIP) {
             val render = options[GraphicsOption.RENDER]
-            val debug = gpu.tuDebug.split(",").filter { it.isNotEmpty() && (render == null || (it != "sysmem" && it != "gmem")) } +
+            val debug = (TurnipCatalog.flags(gpu) ?: gpu.tuDebug).split(",").filter { it.isNotEmpty() && (render == null || (it != "sysmem" && it != "gmem")) } +
                 listOfNotNull(render, "nolrz".takeIf { options[GraphicsOption.LRZ] == "off" || needsNoLrz(gpu.driver) })
             if (debug.isNotEmpty()) append(" TU_DEBUG=${debug.joinToString(",")}")
             if (manufacturer.equals("samsung", true) && options[GraphicsOption.UBWC] != "off") append(" FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1")

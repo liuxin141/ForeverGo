@@ -2,7 +2,7 @@
 ## Title: ForeverGo Touch
 ## Notes: ForeverGo's touch interface. ForeverGo loads it in touch mode.
 ## IconTexture: Interface\AddOns\ForeverGo\Crest
-## Version: 0.6.0
+## Version: 0.7.0
 ## Dependencies: ForeverGo
 ## LoadOnDemand: 1
 
@@ -12,8 +12,10 @@ Slotless.lua
 Wheel.lua
 Context.lua
 Buttons.lua
+Totems.lua
 GridButtons.lua
 GridCopy.lua
+Fishing.lua
 GoActions.lua
 Actions.lua
 Spellbook.lua
@@ -27,6 +29,7 @@ BagSlots.lua
 Hud.lua
 Quests.lua
 Chat.lua
+Upright.lua
 ItemMenu.lua
 Feel.lua
 Hub.lua

@@ -122,6 +122,7 @@ class CurseForgeProvider(
             websiteUrl = mod.links?.websiteUrl,
             categories = mod.categories.mapNotNull { AddonCategory.fromName(it.name) }.toSet(),
             screenshots = mod.screenshots.mapNotNull { it.url ?: it.thumbnailUrl },
+            discontinued = mod.status == INACTIVE || mod.status == ABANDONED,
         )
     }
 
@@ -172,6 +173,7 @@ class CurseForgeProvider(
         val id: Long,
         val name: String,
         val summary: String? = null,
+        val status: Int? = null,
         val downloadCount: Double = 0.0,
         val links: CfLinks? = null,
         val logo: CfLogo? = null,
@@ -235,6 +237,10 @@ class CurseForgeProvider(
         private const val PAGE_SIZE = 50
         private const val SORT_POPULARITY = 2
         private const val RELEASE = 1
+
+        /** ModStatus values of the API (https://docs.curseforge.com/rest-api/#tocS_ModStatus). */
+        private const val INACTIVE = 7
+        private const val ABANDONED = 8
         private const val REQUIRED_DEPENDENCY = 3
 
         fun forgeCdnUrl(fileId: Long, fileName: String): String =

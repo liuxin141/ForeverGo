@@ -167,6 +167,14 @@ public:
     enum { SPACING_NONE, SPACING_OFF, SPACING_EVEN };
     static std::atomic<int> spacingMode;
 
+    // Dev builds with Debug Log on: counts how many refreshes each plain frame of the game stayed on screen. Read when a context is made.
+    static std::atomic<bool> plainCounting;
+    // Images at the game's size, which the display enlarges. Off draws at the screen's size. Read when a swapchain is planned.
+    static std::atomic<bool> gameSizeSwapchain;
+    static constexpr int PLAIN_GAPS = 16;
+    // The refresh time in ns, 1 for FIFO, then the counts for 1, 2, ... refreshes since the last call; the last one has everything longer.
+    void takePlainCounts(int64_t (&out)[2 + PLAIN_GAPS]);
+
     // Everything about frame generation in one change. Only writes it down: the render thread takes it over between two
     // frames and has the engine built on a thread of its own, with plain frames until that is done.
     void setFrameGeneration(const FramegenSettings& settings);
@@ -180,6 +188,7 @@ public:
     uint64_t getSourceFrameCount() const;
 
     void onSurfaceResized(int width, int height);
+    void setScreenSize(int w, int h);
     void setTransform(float ox, float oy, float sx, float sy);
     void updatePointerPosition(short x, short y);
     void updateWindowContent(int64_t id, void* pixels, short w, short h, short stride, int x, int y);
@@ -353,6 +362,14 @@ private:
     VkSwapchainKHR   swapchain   = VK_NULL_HANDLE;
     VkFormat         swapchainFmt;
     VkExtent2D       swapchainExt;
+    VkExtent2D       swapchainFullExt{0, 0};
+    VkExtent2D       lastSurfaceCapsMin{0, 0};
+    VkExtent2D       lastSurfaceCapsMax{0, 0};
+    bool             swapchainReduced = false;
+    bool             reducedSwapchainDisabled = false;
+    uint32_t         reducedOutOfDateStreak = 0;
+    static constexpr uint32_t REBUILD_REDRAWS = 3;
+    uint32_t         rebuildRedraws = REBUILD_REDRAWS;
 
     std::vector<VkImage>       swapchainImages;
     std::vector<VkImageView>   swapchainViews;
@@ -373,10 +390,12 @@ private:
     void destroyXrTargetResources();
 
     VkRenderPass          renderPass  = VK_NULL_HANDLE;
+    VkRenderPass          renderPassNoClear = VK_NULL_HANDLE;
     VkDescriptorSetLayout dsLayout    = VK_NULL_HANDLE;
     VkPipelineLayout      pipeLayout  = VK_NULL_HANDLE;
 
     VkPipeline            pipeline    = VK_NULL_HANDLE;
+    VkPipeline            passthroughPipeline = VK_NULL_HANDLE;
 
     VkCommandPool                cmdPool = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> cmdBufs;
@@ -427,7 +446,7 @@ private:
 
     // Display timing (VulkanRendererSpacing.cpp).
     static constexpr uint32_t SPACING_IMAGES = 64;
-    struct SpacingImage { uint32_t id = 0; bool first = false, original = false; int64_t arrivalNs = 0, shownNs = 0; };
+    struct SpacingImage { uint32_t id = 0; bool first = false, original = false; int64_t arrivalNs = 0, shownNs = 0; bool plain = false, fresh = false; };
     struct SpacingTimes { VkPresentTimeGOOGLE time; VkPresentTimesInfoGOOGLE info; };
     bool              spacingTiming = false;  // the device has VK_GOOGLE_display_timing and this is a Dev build
     bool              spacingFifo = false;
@@ -445,6 +464,13 @@ private:
     fgs::Plan spacingPlan(const fgs::SourcePeriod& source, uint32_t generated);
     void spacingStamp(VkPresentInfoKHR& info, SpacingTimes& times, uint32_t index, uint32_t generated, const fgs::Plan& plan);
     std::string spacingStats() const;
+    void plainStamp(VkPresentInfoKHR& info, SpacingTimes& times, const fgs::SourcePeriod& source);
+    void plainShown(const SpacingImage& shown);
+    bool                  plainOn = false;
+    uint32_t              plainLastId = 0;
+    int64_t               plainShownNs = 0;
+    std::atomic<int64_t>  plainRefreshNs{0};
+    std::atomic<uint32_t> plainGaps[PLAIN_GAPS]{};
 
     VkSemaphore              imgAvailGenSems[MAX_FRAMES_IN_FLIGHT][MAX_GENERATED_FRAMES]{};
     // One per swapchain image: reused only once that image is acquired again.
@@ -457,6 +483,7 @@ private:
     VkDescriptorPool winTexPool = VK_NULL_HANDLE;
 
     std::atomic<bool> needsRender{false};
+    std::atomic<bool> configDirty{false};
     std::thread       renderThread;
     std::atomic<bool> isRunning{false};
     std::atomic<bool> fbResized{false};
@@ -474,6 +501,12 @@ private:
     void createRenderPass();
     void createDSLayout();
     void createPipeline(bool blend, VkPipeline& out);
+    void createPipelineWithFrag(bool blend, const uint32_t* fragCode, size_t fragSize, VkPipeline& out);
+    bool reducedSwapchainAllowed() const;
+    void presentWorked();
+    void countReducedOutOfDate();
+    bool extentFitsSurfaceCaps(VkExtent2D ext) const;
+    FramegenView planSwapchainView(VkExtent2D fullExt);
     void createFramebuffers();
     void createCmdPool();
     void createSampler();
@@ -489,6 +522,7 @@ private:
     bool  importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb);
     void  cleanupAllAHBCache();
     void  flushDeleteQueue();
+    void  dropImage(AHardwareBuffer* ahb);
     void  destroyWinTex(WinTex& wt);
     void  ensureCursorTex(short w, short h);
     void  cleanupCursorTex();

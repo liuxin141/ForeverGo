@@ -65,6 +65,8 @@ EGLImageKHR createImageKHR(AHardwareBuffer* hardwareBuffer, int textureId) {
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    // The EGL image holds its own reference, and the caller still has the one it came with.
+    AHardwareBuffer_release(hardwareBuffer);
 
     return imageKHR;
 }
@@ -178,6 +180,28 @@ Java_com_winlator_renderer_GPUImage_lockHardwareBuffer(JNIEnv *env, jclass obj, 
         printf("Failed to create Java ByteBuffer\n");
         AHardwareBuffer_unlock(hardwareBuffer, NULL);
     }
+
+    return buffer;
+}
+
+// JNI method to end the CPU's view of a hardware buffer and open a new one that can read, which makes the CPU see what the GPU drew since.
+// Whoever allocated the buffer may not have asked for reading, and then the new view is the kind every buffer gets. NULL when neither opens.
+JNIEXPORT jobject JNICALL
+Java_com_winlator_renderer_GPUImage_reopenHardwareBuffer(JNIEnv *env, jclass obj, jlong hardwareBufferPtr) {
+    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)hardwareBufferPtr;
+    if (!hardwareBuffer) return NULL;
+
+    AHardwareBuffer_unlock(hardwareBuffer, NULL);
+
+    void *virtualAddr;
+    const uint64_t write = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+    if (AHardwareBuffer_lock(hardwareBuffer, write | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, &virtualAddr) != 0 &&
+        AHardwareBuffer_lock(hardwareBuffer, write, -1, NULL, &virtualAddr) != 0) return NULL;
+
+    AHardwareBuffer_Desc buffDesc;
+    AHardwareBuffer_describe(hardwareBuffer, &buffDesc);
+    jobject buffer = (*env)->NewDirectByteBuffer(env, virtualAddr, (jlong)buffDesc.stride * buffDesc.height * 4);
+    if (buffer == NULL) AHardwareBuffer_unlock(hardwareBuffer, NULL);
 
     return buffer;
 }

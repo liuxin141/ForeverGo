@@ -6,24 +6,22 @@ if not ns.app then return end
 --   ns.DebugCVar(name)                    before writing a CVar, so the change is logged as ours.
 --   ns.DebugBox(frame)                    a frame's place as text, with "outside the screen" when it is.
 --
--- Two ways out. Live: a strip of colour cells in the picture, which the app reads from each frame and writes down at once, so it
--- survives a crash (layout: the app's DebugStrip.kt). Saved: ForeverGoDebug in SavedVariables, written at a reload or logout.
+-- Two ways out. Live: pixels of the line at the bottom of the picture (Line.lua), which the app reads from each frame and writes down at
+-- once, so it survives a crash (layout: the app's DebugStrip.kt). Saved: ForeverGoDebug in SavedVariables, written at a reload or logout.
 -- Combat, health and spells never go out live (Beacon.lua says why): they are private lines, only in the saved copy.
 -- Never log chat, mail, typed text or a name.
-local COLUMNS, ROWS, CELL_PX = 160, 2, 4
-local CELLS, BYTES = COLUMNS * ROWS, COLUMNS * ROWS * 3 / 8
+local FIRST, CELLS, BYTES = 58, 320, 120
 local HEADER, MAGIC, VERSION, NO_START = 5, 0x44, 3, 255
 local TEXT = BYTES - HEADER - 2
--- Each strip frame stays for two pictures: one the app misses would lose its lines.
+-- Each frame of the log stays for two pictures: one the app misses would lose its lines.
 local HOLD, SYNC_EVERY = 2, 10
 local QUEUE_MAX, LINE_MAX, RING_MAX, SAVED_MAX = 600, 900, 1000, 1500
 local SAMPLE, MEMORY_EVERY = 10, 6
-local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local queue, first, last, dropped = {}, 1, 0, 0
 local ring, ringAt = {}, 0
 local rest, held, seq, syncedAt = "", 0, 0, nil
-local strip, cells, painted = nil, {}, {}
+local show
 local lastPress, lastPressAt
 
 local function secret(v) return issecretvalue and issecretvalue(v) end
@@ -66,13 +64,14 @@ end)
 function ns.Debug(...) if ns.debugOn then write(...) end end
 local log = ns.Debug
 
--- ---- live: the strip ----
+-- ---- live: the line ----
 
+-- Modulo 256, not 255: there a dark byte and a lit one count the same.
 local function fletcher(bytes, count)
 	local a, b = 0, 0
 	for n = 1, count do
-		a = (a + bytes[n]) % 255
-		b = (b + a) % 255
+		a = (a + bytes[n]) % 256
+		b = (b + a) % 256
 	end
 
 	return b, a
@@ -125,41 +124,12 @@ local function paint()
 
 	local text, start = nextText()
 	seq = seq % 65535 + 1
-	local values = frameCells(seq, start, text)
-	for i = 1, CELLS do
-		local v = values[i]
-		if painted[i] ~= v then
-			painted[i] = v
-			cells[i]:SetVertexColor(math.floor(v / 4), math.floor(v / 2) % 2, v % 2)
-		end
-	end
+	show(frameCells(seq, start, text))
 	held = HOLD - 1
 end
 
-local function place()
-	local _, height = GetPhysicalScreenSize()
-	local size = CELL_PX * 768 / (height > 0 and height or 768)
-	strip:SetSize(COLUMNS * size, ROWS * size)
-	strip:SetPoint("BOTTOMLEFT", nil, "BOTTOMLEFT", 0, size)
-	for i = 1, CELLS do
-		cells[i]:SetSize(size, size)
-		cells[i]:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", (i - 1) % COLUMNS * size, math.floor((i - 1) / COLUMNS) * size)
-	end
-end
-
--- No parent, like the beacon's second strip: a movie hides UIParent.
-local function build()
-	strip = CreateFrame("Frame", "ForeverGoDebugStrip")
-	strip:SetFrameStrata("TOOLTIP")
-	for i = 1, CELLS do
-		cells[i] = strip:CreateTexture(nil, "OVERLAY")
-		cells[i]:SetTexture(WHITE)
-		cells[i]:SetVertexColor(0, 0, 0)
-		painted[i] = 0
-	end
-	place()
-	strip:SetScript("OnUpdate", quiet(paint))
-end
+-- No parent: a movie hides UIParent.
+local painter = CreateFrame("Frame")
 
 -- ---- what the game says ----
 
@@ -294,6 +264,29 @@ local function onMouse(what, button)
 	log("input", ("%s %s on %s"):format(plain(button), what, on))
 end
 
+-- What the game does when a spell or an item ran, or was refused. A press that none of these follow was ignored: the game says
+-- nothing when a button casts an ID it does not take (Ghost Wolf, #54). A cast it takes always starts with UNIT_SPELLCAST_SENT,
+-- so the global cooldown (secret in combat) isn't asked.
+local ANSWERS, ANSWER_WAIT, answeredAt = {}, 1, 0
+for event in ([[UNIT_SPELLCAST_SENT UNIT_SPELLCAST_START UNIT_SPELLCAST_CHANNEL_START UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_FAILED
+	UNIT_SPELLCAST_FAILED_QUIET UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_RETICLE_TARGET CURRENT_SPELL_CAST_CHANGED UI_ERROR_MESSAGE
+	START_AUTOREPEAT_SPELL STOP_AUTOREPEAT_SPELL PLAYER_ENTER_COMBAT PLAYER_LEAVE_COMBAT UPDATE_SHAPESHIFT_FORM
+	PLAYER_MOUNT_DISPLAY_CHANGED PLAYER_EQUIPMENT_CHANGED EQUIP_BIND_CONFIRM USE_BIND_CONFIRM BAG_UPDATE_DELAYED LOOT_OPENED
+	TRADE_SKILL_SHOW ITEM_TEXT_BEGIN QUEST_DETAIL]]):gmatch("%S+") do ANSWERS[event] = true end
+
+-- The spell or item a press ran, by its number: a name is never logged.
+local function expectAnswer(button, kind, action)
+	if (kind ~= "spell" and kind ~= "item") or action == nil or button.fgIdleAt == GetTime() then return end
+
+	local entry = button.fgEntry
+	local id = type(action) == "number" and action or entry and entry.kind == kind and entry.id
+	local press, at = ("%s: %s %s"):format(lastPress, kind, type(id) == "number" and id or "without a number"), GetTime()
+	C_Timer.After(ANSWER_WAIT, quiet(function()
+		-- An event of the click itself comes before this press is noted, at the same time.
+		if ns.debugOn and answeredAt < at then log("button", press .. " ran, the game did nothing", "W", true) end
+	end))
+end
+
 -- Our own buttons also get pressed by a key or a pad, without the mouse. What a press casts or targets is private.
 -- ForeverGo_Touch hooks it on (ns.HookButtons): the core hooks nothing.
 local function onClick(button, mouse, down)
@@ -306,6 +299,7 @@ local function onClick(button, mouse, down)
 	local kind = call(button.GetAttribute, button, "type")
 	local action = kind and call(button.GetAttribute, button, kind)
 	if kind then log("button", ("%s runs %s %s, combat %s"):format(lastPress, plain(kind), type(action) == "number" and action or "", plain(InCombatLockdown())), "I", true) end
+	expectAnswer(button, kind, action)
 end
 
 local function where()
@@ -507,8 +501,11 @@ local chained
 
 local function start()
 	ns.debugOn = true
-	if strip then strip:Show() else build() end
-	for event in pairs(EVENTS) do
+	show = show or ns.LineCells(FIRST, CELLS)
+	painter:SetScript("OnUpdate", quiet(paint))
+	local events = {}
+	for _, list in ipairs({ EVENTS, ANSWERS }) do for event in pairs(list) do events[event] = true end end
+	for event in pairs(events) do
 		if not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid(event) then pcall(event:find("^UNIT_") and listener.RegisterUnitEvent or listener.RegisterEvent, listener, event, "player") end
 	end
 	listener:SetScript("OnUpdate", quiet(sample))
@@ -530,7 +527,8 @@ local function stop()
 	ns.debugOn = nil
 	listener:UnregisterAllEvents()
 	listener:SetScript("OnUpdate", nil)
-	if strip then strip:Hide() end
+	painter:SetScript("OnUpdate", nil)
+	show(nil)
 end
 
 ns.SetDebug = quiet(function(on)
@@ -539,6 +537,9 @@ ns.SetDebug = quiet(function(on)
 end)
 
 listener:SetScript("OnEvent", function(_, event, ...)
+	if ANSWERS[event] then answeredAt = GetTime() end
+	if not EVENTS[event] then return end
+
 	local ok, part, text, level, private = pcall(EVENTS[event], ...)
 	if not ok then return log("log", event .. ": " .. plain(part), "W") end
 	if part then log(part, text, level, private) end
@@ -576,16 +577,14 @@ end)
 listen("PLAYER_LOGIN", function()
 	if not ns.debugOn then return end
 
-	place()
 	dumpAddons()
 	ns.DebugDump("login")
 end)
 listen("PLAYER_LOGOUT", save)
-listen("FWT_SCREEN", function() if strip then place() end end)
 listen("FWT_SETTING", function(key) if ns.debugOn then log("settings", ("%s = %s"):format(plain(key), plain(ns.Get(key)))) end end)
 listen("FWT_DOCK_CHANGED", function() if ns.debugOn then log("window", "docked up to " .. plain(ns.PanelRight())) end end)
 listen("FWT_ENABLED", function(on) if ns.debugOn then log("state", "touch session " .. (on and "on" or "off")) end end)
 listen("FWT_EDIT", function(on) if ns.debugOn then log("layout", "Edit Mode " .. (on and "on" or "off")) end end)
 
-ns.DebugStrip = { Cells = frameCells, Text = TEXT }
+ns.DebugLine = { Cells = frameCells, Text = TEXT }
 if ns.app.debug then quiet(start)() end

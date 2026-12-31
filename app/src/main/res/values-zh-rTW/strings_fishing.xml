@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">釣魚模式</string>
+    <string name="fw_fishing_mode_tip">在快速選單和齒輪選單中加入按鈕：直向遊玩，主按鈕為釣魚</string>
+    <string name="fw_fishing_mode_refused">遊戲無法切換為直向</string>
+    <string name="fw_fishing_warning">這可能違反暴雪的條款。我們不確定。使用風險由你自行承擔。</string>
+    <string name="fw_fishing_ask">開啟釣魚模式？</string>
+    <string name="fw_fishing_understand">我了解風險並自行承擔責任</string>
+    <string name="fw_fishing_turn_on">開啟</string>
+    <string name="fw_fishing_start">以釣魚模式啟動遊戲</string>
+    <string name="fw_fishing_bite">咬鉤時震動</string>
+</resources>

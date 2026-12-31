@@ -73,6 +73,8 @@
     <string name="fw_storage_deleting">正在刪除副本…</string>
     <string name="fw_storage_delete_failed">無法刪除副本：%1$s</string>
     <string name="fw_storage_needs_access">複製到共用儲存空間或從中複製需要「所有檔案存取權限」。如果遊戲最後放在應用程式儲存空間，之後可以再關閉此權限。</string>
+    <string name="fw_drive_needs_restart">需要重新啟動 ForeverGo，Android 才會允許它使用此 USB 隨身碟。</string>
+    <string name="fw_restart_app">重新啟動 ForeverGo</string>
     <string name="fw_storage_blocked_game">請先關閉遊戲。</string>
     <string name="fw_storage_blocked_download">請先完成或取消下載。</string>
     <string name="fw_storage_blocked_busy">請等待 ForeverGo 完成目前的作業。</string>
@@ -113,6 +115,7 @@
     <string name="fw_driver_note_added">由你新增</string>
     <string name="fw_driver_note_newer">較新</string>
     <string name="fw_driver_note_newest">最新</string>
+    <string name="fw_driver_note_untested">尚未測試</string>
     <string name="fw_wrapper_tip">連接遊戲與驅動程式</string>
     <string name="fw_fine_tuning">細部調整</string>
     <string name="fw_fine_tuning_changed">已改 %1$d 項</string>
@@ -161,6 +164,7 @@
     <string name="fw_set_show_tips">顯示提示</string>
     <string name="fw_set_next_play">下次開始遊戲時生效</string>
     <string name="fw_set_play_with">操作方式</string>
+    <string name="fw_set_extra_modes">額外模式</string>
     <string name="fw_set_play_with_tip">連接手把時自動切換</string>
     <string name="fw_set_touch_controls_tip">搖桿、按鈕和大小</string>
     <string name="fw_set_touch_ui">適合觸控的遊戲視窗和 HUD</string>
@@ -217,4 +221,5 @@
     <string name="fw_set_made_by_tip">開啟 GitHub</string>
     <string name="fw_set_credits">致謝與授權</string>
     <string name="fw_set_credits_tip">ForeverGo 所根基的專案</string>
+    <string name="fw_set_license_texts">授權條款全文</string>
 </resources>

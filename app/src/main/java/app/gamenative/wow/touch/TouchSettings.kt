@@ -48,8 +48,8 @@ enum class TouchOption(val key: String, val side: TouchSide, val default: Any, v
     }
 }
 
-/** Quick menu UI mode. AUTO = TOUCH, or PAD while a controller is connected; the others ignore pad hotplug. */
-enum class UiMode(val key: String) { AUTO("auto"), TOUCH("touch"), PAD("pad"), DESKTOP("desktop") }
+/** Quick menu UI mode. AUTO = TOUCH, or PAD while a controller is connected; VIRTUAL_PAD runs PAD with an on-screen controller deck; the others ignore pad hotplug. */
+enum class UiMode(val key: String) { AUTO("auto"), TOUCH("touch"), PAD("pad"), VIRTUAL_PAD("virtual_pad"), DESKTOP("desktop") }
 
 /**
  * Settings, Touch controls. Same prefs file as TouchModes. An APP write bumps the stamp (an "app wrote" counter); a SHARED write
@@ -59,6 +59,7 @@ object TouchSettings {
     private const val PREFS = "wow_settings"
     private const val KEY_STAMP = "touch_stamp"
     private const val KEY_UI_MODE = "touch_uiMode"
+    private const val KEY_VIRTUAL_PAD = "virtualPad"
     private const val KEY_STICK_DEADZONE = "touch_stickDeadzone"
     private const val KEY_IMPORTED = "touch_imported_v4"
     private const val KEY_BATTERY_SAVER = "batterySaver"
@@ -119,7 +120,18 @@ object TouchSettings {
     fun setImported(context: Context) = prefs(context).edit().putBoolean(KEY_IMPORTED, true).apply()
 
     // Overlay-only and a string, so it stays out of TouchOption (whose values are Boolean/Float) and does not bump the stamp.
-    fun uiMode(context: Context) = prefs(context).getString(KEY_UI_MODE, null).let { key -> UiMode.entries.firstOrNull { it.key == key } } ?: UiMode.AUTO
+    fun uiMode(context: Context) = prefs(context).getString(KEY_UI_MODE, null).let { key -> uiModes(context).firstOrNull { it.key == key } } ?: UiMode.AUTO
+
+    /** The "Play with" choices: the Virtual pad only while it is switched on. */
+    fun uiModes(context: Context) = UiMode.entries.filter { it != UiMode.VIRTUAL_PAD || virtualPad(context) }
+
+    fun virtualPad(context: Context) = prefs(context).getBoolean(KEY_VIRTUAL_PAD, false)
+
+    fun setVirtualPad(context: Context, on: Boolean) {
+        if (!on && uiMode(context) == UiMode.VIRTUAL_PAD) setUiMode(context, UiMode.AUTO)
+        prefs(context).edit().putBoolean(KEY_VIRTUAL_PAD, on).apply()
+        TouchSession.refresh()
+    }
 
     fun setUiMode(context: Context, mode: UiMode) = prefs(context).edit().putString(KEY_UI_MODE, mode.key).apply()
 

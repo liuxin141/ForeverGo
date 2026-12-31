@@ -4,13 +4,18 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.gamenative.BuildConfig
@@ -44,6 +51,7 @@ import app.gamenative.wow.ui.components.FwProgress
 import app.gamenative.wow.ui.components.FwSettingRow
 import app.gamenative.wow.ui.components.Links
 import app.gamenative.wow.ui.components.fwCard
+import app.gamenative.wow.ui.components.fwFocus
 import app.gamenative.wow.ui.theme.Fw
 import kotlinx.coroutines.launch
 
@@ -202,11 +210,14 @@ private val UPSTREAM_PROJECTS = listOf(
     "Winlator" to "https://github.com/brunodev85/winlator",
     "ZeroFG" to "https://github.com/ZeroFGLabs/ZeroFG",
     "WinNative (WFG)" to "https://github.com/WinNative-Emu/WinNative",
+    "We Have Phones" to "https://github.com/ashmerra/wehavephones",
+    // A mirror: the project's own repository is gone.
+    "DroidDeck" to "https://github.com/The412Banner/DroidDeck",
 )
 
 /** Settings, App, Credits and licenses. */
 @Composable
-internal fun CreditsPage(onBack: () -> Unit) {
+internal fun CreditsPage(onOpen: (SettingsPage) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val link: @Composable (Pair<String, String>) -> Unit = { (title, url) ->
         FwSettingRow(title, subtitle = url.removePrefix("https://"), onClick = { Links.open(context, url) }, icon = FwIcons.Language) { FwChevron(FwIcons.External) }
@@ -230,7 +241,33 @@ internal fun CreditsPage(onBack: () -> Unit) {
 
         val (first, second) = UPSTREAM_PROJECTS.chunked((UPSTREAM_PROJECTS.size + 1) / 2)
         SettingsPair({ FwGroup { first.forEach { link(it) } } }, { FwGroup { second.forEach { link(it) } } })
+
+        FwGroup { FwNavRow(stringResource(R.string.fw_set_license_texts), { onOpen(SettingsPage.LICENSES) }, icon = FwIcons.Report) }
     }
 
     Text(stringResource(R.string.fw_about_project), style = Fw.Secondary)
+}
+
+/** Settings, App, Credits and licenses, License texts: THIRD_PARTY_NOTICES, then LICENSE. The build puts both in the assets. */
+@Composable
+internal fun LicensesPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val blocks = remember {
+        val (notices, license) = listOf("THIRD_PARTY_NOTICES", "LICENSE").map { name -> context.assets.open(name).bufferedReader().use { it.readText() }.trim() }
+        "$notices\n\n# LICENSE\n\n$license".split(Regex("\\n{2,}")).filter { it != "---" }
+    }
+    SettingsPageHeader(stringResource(R.string.fw_set_license_texts), onBack)
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 21.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(blocks) { block ->
+            val title = block.startsWith("#")
+            val interaction = remember { MutableInteractionSource() }
+            // A controller scrolls by moving its focus from block to block.
+            Text(
+                block.trimStart('#', ' '),
+                style = if (title) Fw.RowTitle else Fw.Secondary,
+                modifier = Modifier.fillMaxWidth().fwFocus(interaction, Fw.ButtonShape, lift = false).focusable(interactionSource = interaction).semantics { if (title) heading() },
+            )
+        }
+    }
 }

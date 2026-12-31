@@ -42,17 +42,49 @@ internal object TurnipCatalog {
     private val rutabaga = Build("Rutabaga-26.10.10", "$RELEASE/gamesir/Turnip-Rutabaga-v3.zip",
         "45b92cecfd9a862dd035b784bec94fe87799ef2869018fdeca62f8f7c8798205")
 
+    // jaredgei's build for the Adreno 850: Mesa with the A8xx patches of The412Banner/Banners-Turnip.
+    const val BANNERS_NAME = "Turnip-Banners-A8xx-20261223-r3"
+    private val banners = Build(BANNERS_NAME,
+        "https://raw.githubusercontent.com/jaredgei/wow-forever-android/2751f9345a7e993053cc8d4c6b8db00634322f10/tools/drivers/turnip-banners-a8xx-20261223-r3.zip",
+        "46c7e73e036c720ba26324c6800ca0c71cd941f13d6e1ee1544bf7017f274416")
+
+    // The same build with an entry for the Adreno 845. The 850 keeps the file it was tested with upstream.
+    const val BANNERS_845_NAME = "$BANNERS_NAME-a845"
+    private val banners845 = Build(BANNERS_845_NAME,
+        "https://raw.githubusercontent.com/jaredgei/wow-forever-android/f1f941082c3e22240192edf8f8f2d82f87c91d52/tools/drivers/turnip-banners-a8xx-20261223-r3-a845.zip",
+        "35b0e2a56c2329b749563fe2b1f4050c41222277a90017074a671788068e00c7")
+
+    // Banners-Turnip's own later build. It fixes characters drawn black with MSAA on the 850. It has no entry for the 845.
+    const val BANNERS_MSAA_NAME = "Mesa Turnip v27.0.0-20261229-A8xx"
+    private val bannersMsaa = Build(BANNERS_MSAA_NAME,
+        "https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261229/Turnip-v27.0.0-20261229-A8xx.zip",
+        "1b044e0e4f9e8ddc14fd760a189267515095fb2b4009a35bd322f1df6e98bff7")
+
+    private val flushed = setOf(banners.name, banners845.name)
+
     // Use the original profile. Its driver can change after the player makes a selection.
     fun options(gpu: GpuProfile, pageSize: Long): List<Build> = when {
         gpu in adreno8xx -> if (pageSize == 4096L) listOf(previous) + gen8 else gen8
-        gpu == GpuProfile.ADRENO_85X -> listOf(rutabaga)
+        gpu == GpuProfile.ADRENO_85X -> listOf(banners, rutabaga, bannersMsaa)
+        // V41 has the 845's chip id too. V38 and Rutabaga don't.
+        gpu == GpuProfile.ADRENO_845 -> listOf(banners845, gen8.last())
         // The 740, the 750 and every Adreno that falls back to the 740's settings.
         gpu.isAdreno && gpu.driver == DEFAULT_DRIVER -> older
         else -> emptyList()
     }
 
-    fun isKnown(name: String): Boolean = name == previous.name || name == rutabaga.name ||
-        gen8.any { it.name == name } || older.any { it.name == name }
+    // Without bannersMsaa: it is made for every 8xx, so a player on another GPU can still add it by hand.
+    fun isKnown(name: String): Boolean = name == previous.name || name == rutabaga.name || name == banners.name ||
+        name == banners845.name || gen8.any { it.name == name } || older.any { it.name == name }
+
+    /**
+     * The TU_DEBUG [gpu]'s driver can't do without, or null to use the profile's. The chip needs flushall, not one build: without
+     * it the 850 hangs on entering the world. So [bannersMsaa] gets it on the 850 only, matched by label because a pick changes the driver.
+     */
+    fun flags(gpu: GpuProfile): String? {
+        val name = gpu.driver.replace(ALTERNATE_ID, "")
+        return "noconform,flushall".takeIf { name in flushed || (name == bannersMsaa.name && gpu.label == GpuProfile.ADRENO_85X.label) }
+    }
 
     // Recheck known builds on ZIP import and after preferences are restored on another phone.
     fun matchesProfile(name: String, gpu: GpuProfile): Boolean = !isKnown(name) || options(gpu, 4096).any { it.name == name }

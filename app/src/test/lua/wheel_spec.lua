@@ -199,6 +199,7 @@ function UnregisterStateDriver(frame, state)
 end
 
 InCombatLockdown = function() return combat end
+GetTime = function() return 0 end
 local rangeOf, rangeOn = {}, {}
 C_ActionBar = {
 	HasAction = function(slot) return slotsWithAction[slot] end, IsActionInRange = function(slot) return rangeOf[slot] end,
@@ -243,6 +244,7 @@ local elements = {}
 local flags = { wheel = true, wheelFold = true, wheelRow3Hide = false, wheelEmptyFade = true }
 local dirtyCount = 0
 local ns = {
+	Fishing = function() return false end,
 	Dirty = function(on) if on then dirtyCount = dirtyCount + 1 end end,
 	app = {},
 	Secure = CreateFrame("Frame", "ForeverywhereTouchSecure", nil, "SecureHandlerStateTemplate"),
@@ -976,8 +978,15 @@ do
 	local cx, cy = ns.Link.Center()
 	assert(math.abs(cx - (1664 - 2 * 91)) < 1e-9 and math.abs(cy - (768 - 2 * 105)) < 1e-9, "main centre at 91 / 105 dp")
 	local enemy = W.targets.enemy
-	local function at(b) local p = b.pts[#b.pts] return p[4], p[5] end
+	local function at(b)
+		local p, W, H = b.pts[#b.pts], ns.Screen()
+		local s = b.scale or 1
+		local ox = p[3]:find("RIGHT") and W or p[3]:find("LEFT") and 0 or W / 2
+		local oy = p[3]:find("BOTTOM") and -H or p[3]:find("TOP") and 0 or -H / 2
+		return ox + p[4] * s, oy + p[5] * s
+	end
 	local ex, ey = at(enemy)
+	assert(enemy.pts[#enemy.pts][3] == "BOTTOMRIGHT", "linked element follows wheel's corner anchor")
 	assert(math.abs(ex - (cx + 2 * 55)) < 1e-9 and math.abs(ey + (cy - 2 * 38)) < 1e-9, "enemy at its default cluster offset")
 	ns.char.layout.wheel = { point = "BOTTOMRIGHT", x = 100, y = 30, scale = 1, visible = true }
 	element.apply(ns.Place("wheel"))
@@ -1030,11 +1039,11 @@ do
 		end
 		local enemy, cx, cy = W.targets.enemy, ns.Link.Center()
 		local p = enemy.pts[#enemy.pts]
-		assert(enemy.scale == 1 and math.abs(p[4] - (cx + 2 * 55 * k)) < 1e-9 and math.abs(p[5] + (cy - 2 * 38 * k)) < 1e-9, "target offset scales with the wheel at " .. k)
+		assert(enemy.scale == 1 and p[3] == "BOTTOMRIGHT" and math.abs((W0 + p[4]) - (cx + 2 * 55 * k)) < 1e-9 and math.abs((-H0 + p[5]) + (cy - 2 * 38 * k)) < 1e-9, "target offset scales with the wheel at " .. k)
 		ns.char.layout["target:enemy"] = { link = "wheel", x = 55, y = 38, scale = 1.2, visible = true }
 		ns.Fire("FWT_LAYOUT", "target:enemy")
 		p = enemy.pts[#enemy.pts]
-		assert(enemy.scale == 1.2 and math.abs(p[4] * 1.2 - (cx + 2 * 55 * k)) < 1e-9, "own scale sizes the button only at " .. k)
+		assert(enemy.scale == 1.2 and p[3] == "BOTTOMRIGHT" and math.abs((W0 + p[4] * 1.2) - (cx + 2 * 55 * k)) < 1e-9, "own scale sizes the button only at " .. k)
 		ns.char.layout["target:enemy"] = nil
 	end
 	ns.char.layout.wheel = nil
@@ -1296,6 +1305,15 @@ do
 	assert(header.attrs["s1-1-spell"] == "Brown Kodo" and buttons[1].attrs.spell == "Brown Kodo", "a saved mount by name, on the button too")
 	assert(e(1, 1).id == 18990 and buttons[5].attrs.spell == 7384, "stored by ID, a rank still cast by its ID")
 	C_MountJournal = nil
+
+	-- A talent's version of a spell (issue #54), known to the client only after login: every set follows, not only the one on show.
+	char.wheelSets[1][1], char.wheelSets[8][2] = { kind = "spell", id = 1238640 }, { kind = "spell", id = 1238640 }
+	ns.Fire("FWT_READY")
+	assert(buttons[1].attrs.spell == 1238640)
+	C_Spell.GetBaseSpell = function(id) return id == 1238640 and 2645 or id end
+	ns.Fire("SPELLS_CHANGED")
+	assert(buttons[1].attrs.spell == 2645 and header.attrs["s1-1-spell"] == 2645 and header.attrs["s8-2-spell"] == 2645, "the replaced spell")
+	C_Spell.GetBaseSpell = nil
 end
 
 -- A client without the gamepad atlases keeps the old ring look.

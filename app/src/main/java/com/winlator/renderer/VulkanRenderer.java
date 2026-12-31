@@ -7,6 +7,9 @@ import android.view.Surface;
 import android.widget.Toast;
 
 import app.gamenative.R;
+import app.gamenative.wow.debug.PlainFrames;
+import app.gamenative.wow.debug.RendererSwitches;
+import app.gamenative.wow.touch.SignalView;
 import com.winlator.widget.FrameRating;
 import com.winlator.widget.XServerRendererView;
 import com.winlator.widget.XServerView;
@@ -69,6 +72,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private volatile boolean flatPresentationEnabled = true;
     private final java.util.concurrent.atomic.AtomicLong sourceFrames = new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean frameGenArmed = false;
+    private final boolean powerVr;
 
     public void setFlatPresentationEnabled(boolean enabled) {
         if (flatPresentationEnabled == enabled) return;
@@ -94,13 +98,23 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private android.view.Surface        scanoutGameSurface;
     private android.view.Surface        scanoutCursorSurface;
 
+    // The Dev build's trial switches as they were when the game started, null in a normal build.
+    private final RendererSwitches.Choice switches;
+
     public VulkanRenderer(XServerView xServerView, XServer xServer) {
         this.xServerView = xServerView;
+        powerVr = SignalView.needed(xServerView.getContext());
+        switches = app.gamenative.BuildConfig.DEV ? RendererSwitches.start(xServerView.getContext()) : null;
         this.xServer = xServer;
         rootCursorDrawable = createRootCursorDrawable();
         xServer.windowManager.addOnWindowModificationListener(this);
         xServer.pointer.addOnPointerMotionListener(this);
     }
+
+    /** Dev trial refresh_vote: the FPS limit as the surface's frame rate, so a panel that can slows down with the game. */
+    public boolean votesRefresh() { return isOn("refresh_vote"); }
+
+    private boolean isOn(String name) { return switches != null && switches.isOn(name); }
 
     private Drawable createRootCursorDrawable() {
         try {
@@ -119,6 +133,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         short width, short height, short stride, int x, int y);
     private native void nativeUpdateWindowContentAHB(long handle, long id, long ahbPtr,
         short width, short height, int x, int y);
+    private native void nativeSetScreenSize(long handle, int width, int height);
     private native void nativeSetTransform(long handle, float ox, float oy, float sx, float sy);
     private native void nativeSetPointerPos(long handle, short x, short y);
     private native void nativeSetCursorVisible(long handle, boolean visible);
@@ -149,6 +164,9 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private native void nativeSetFrameGeneration(long handle, int engine, String lsfgCache, int multiplier, int targetRate, int flowScalePct, boolean enabled);
     private native boolean nativeIsFrameGenerationSupported(long handle);
     private static native void nativeSetFrameSpacing(int mode);
+    private static native void nativeCountPlainFrames(boolean on);
+    private static native void nativeSetGameSizeSwapchain(boolean on);
+    private native long[] nativeTakePlainCounts(long handle);
     private native String nativeTakeFrameGenerationReport(long handle);
     private native void nativeSetSourceFrameCount(long handle, long count);
     private native void nativeSetFrameGenerationRefreshRate(long handle, float hz);
@@ -200,7 +218,11 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                         return;
                     }
                 }
-                if (app.gamenative.BuildConfig.DEV) setEvenFrameSpacing(evenFrameSpacing);
+                if (app.gamenative.BuildConfig.DEV) {
+                    setEvenFrameSpacing(evenFrameSpacing);
+                    nativeCountPlainFrames(PlainFrames.start(this));
+                    nativeSetGameSizeSwapchain(isOn("renderer_game_size"));
+                }
                 nativeHandle = nativeInit(surface, xServer.screenInfo.width, xServer.screenInfo.height, driverPath, driverLibraryName, nativeLibDir, frameGenArmed);
                 if (nativeHandle != 0) {
                     nativeSetPresentMode(nativeHandle, pendingPresentMode);
@@ -470,6 +492,15 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         }
     }
 
+    /** The picture as the CPU may read it, for the addon's signal line. Inside {@code drawable}'s render lock. */
+    private java.nio.ByteBuffer signalView(GPUImage image, Drawable drawable) {
+        if (!powerVr || !app.gamenative.wow.touch.BeaconReader.reads(drawable.width)) return image.getVirtualData();
+        java.nio.ByteBuffer view = SignalView.fresh(image, drawable.width, drawable.height);
+        // The drawable keeps the view too, and the old one is gone.
+        drawable.setData(view);
+        return view;
+    }
+
     public void onUpdateWindowContentDirect(Window window, Drawable pixmap, short xOff, short yOff) {
         if (!flatPresentationEnabled) return;
         if (hudRef != null && !nativeMode) hudRef.update();
@@ -482,7 +513,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             Texture texture = pixmap.getTexture();
             if (texture instanceof GPUImage) {
                 GPUImage g = (GPUImage) texture;
-                app.gamenative.wow.touch.BeaconReader.onFrame(g.getVirtualData(), g.getStride(), pixmap.width, pixmap.height);
+                app.gamenative.wow.touch.BeaconReader.onFrame(signalView(g, pixmap), g.getStride(), pixmap.width, pixmap.height);
                 long ahbPtr = g.getHardwareBufferPtr();
                 if (ahbPtr != 0) {
                     if (nativeMode && pixmap.isDirectScanout() && nativeIsScanoutActive(nativeHandle)) {
@@ -537,7 +568,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         synchronized (drawable.renderLock) {
             if (drawable.getTexture() instanceof GPUImage) {
                 GPUImage g = (GPUImage) drawable.getTexture();
-                app.gamenative.wow.touch.BeaconReader.onFrame(g.getVirtualData(), g.getStride(), drawable.width, drawable.height);
+                app.gamenative.wow.touch.BeaconReader.onFrame(signalView(g, drawable), g.getStride(), drawable.width, drawable.height);
                 long ahbPtr = g.getHardwareBufferPtr();
                 if (ahbPtr != 0) {
                     boolean scanoutNow = nativeMode && nativeIsScanoutActive(handle);
@@ -598,7 +629,31 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     @Override
     public void onDestroyWindow(Window window) {
-        final long id = did(window.getContent());
+        removeSurface(window.getContent());
+    }
+
+    /** Without this every new size of the game keeps 4 or 5 images for good, and after about 30 no new one fits. */
+    @Override
+    public void onReplaceWindowContent(Window window, Drawable oldContent) {
+        removeSurface(oldContent);
+    }
+
+    @Override
+    public void onScreenResized(int width, int height) {
+        xServerView.queueEvent(() -> {
+            viewTransformation.update(surfaceWidth, surfaceHeight, width, height);
+            synchronized (lock) {
+                if (nativeHandle != 0) {
+                    nativeSetScreenSize(nativeHandle, width, height);
+                    updateTransform();
+                }
+            }
+            queueSceneUpdate();
+        });
+    }
+
+    private void removeSurface(Drawable content) {
+        final long id = did(content);
         xServerView.queueEvent(() -> {
             synchronized (lock) { if (nativeHandle != 0) nativeRemoveWindow(nativeHandle, id); }
             queueSceneUpdate();
@@ -611,11 +666,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     @Override
     public void onUnmapWindow(Window window) {
-        final long id = did(window.getContent());
-        xServerView.queueEvent(() -> {
-            synchronized (lock) { if (nativeHandle != 0) nativeRemoveWindow(nativeHandle, id); }
-            queueSceneUpdate();
-        });
+        removeSurface(window.getContent());
     }
 
     @Override public void onChangeWindowZOrder(Window window) {
@@ -865,6 +916,11 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         nativeSetFrameSpacing(even ? 2 : 1);
     }
 
+    /** Dev builds with Debug Log on: see VulkanRendererContext::takePlainCounts. */
+    public long[] takePlainCounts() {
+        synchronized (lock) { return nativeHandle != 0 ? nativeTakePlainCounts(nativeHandle) : null; }
+    }
+
     /** The frame generator's log lines since the last call, oldest first and one per line. */
     public String takeFrameGenerationReport() {
         synchronized (lock) {
@@ -970,13 +1026,21 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     public void setFpsLimit(int limit) {
         this.fpsLimit = limit;
         if (android.os.Build.VERSION.SDK_INT >= 30 && scanoutGameSC != null) {
-            float targetFps = limit > 0 ? (float)limit
-                : xServerView.getDisplay() != null
-                    ? xServerView.getDisplay().getRefreshRate() : 60f;
-            new android.view.SurfaceControl.Transaction()
-                .setFrameRate(scanoutGameSC, targetFps,
-                    android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
-                .apply();
+            if (!votesRefresh()) {
+                setScanoutRate(limit);
+                return;
+            }
+            float targetFps = limit > 0 ? (float) limit : 0f;
+            android.view.SurfaceControl.Transaction tx = new android.view.SurfaceControl.Transaction();
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                tx.setFrameRate(scanoutGameSC, targetFps,
+                    android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+            } else {
+                tx.setFrameRate(scanoutGameSC, targetFps,
+                    android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            }
+            tx.apply();
         }
     }
     public int getRefreshRateLimit() { return refreshRateLimit; }
@@ -985,9 +1049,11 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         applyScanoutFrameRateHint();
     }
 
-    private void applyScanoutFrameRateHint() {
+    private void applyScanoutFrameRateHint() { setScanoutRate(refreshRateLimit); }
+
+    private void setScanoutRate(int limit) {
         if (android.os.Build.VERSION.SDK_INT < 30 || scanoutGameSC == null) return;
-        float targetFps = refreshRateLimit > 0 ? (float)refreshRateLimit
+        float targetFps = limit > 0 ? (float)limit
             : xServerView.getDisplay() != null
                 ? xServerView.getDisplay().getRefreshRate() : 60f;
         new android.view.SurfaceControl.Transaction()

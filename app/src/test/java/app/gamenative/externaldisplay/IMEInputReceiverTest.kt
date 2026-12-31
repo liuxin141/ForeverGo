@@ -17,6 +17,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,6 +100,24 @@ class IMEInputReceiverTest {
         assertEquals(text, offered())
         assertEquals(listOf("+KEY_CTRL_L", "+KEY_V", "-KEY_V", "-KEY_CTRL_L", "+KEY_A", "-KEY_A"), keys.toList())
         assertFalse("$log", log.any { "Line one" in it })
+    }
+
+    @Test fun aGameThatStoppedReadingNeverHoldsUpTheCaller() {
+        val stalled = CountDownLatch(1)
+        every { xServer.lock(XServer.Lockable.WINDOW_MANAGER) } answers {
+            stalled.await(10, TimeUnit.SECONDS)
+            mockk(relaxed = true)
+        }
+
+        val start = System.nanoTime()
+        receiver.pasteText("text")
+        val waitedMs = (System.nanoTime() - start) / 1_000_000
+        assertTrue("$waitedMs ms", waitedMs < 1_000)
+        assertEquals("nothing is offered while the lock is held", null, offered())
+
+        stalled.countDown()
+        waitForKeys(4)
+        assertEquals("text", offered())
     }
 
     @Test fun nothingToPasteSendsNothing() {

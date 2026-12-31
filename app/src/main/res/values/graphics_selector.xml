@@ -28,4 +28,7 @@
     <string name="fw_selector_wrong_page_size">This driver doesn\'t support this device\'s memory page size.</string>
     <string name="fw_selector_reset">Reset all graphics options</string>
     <string name="fw_selector_reset_note">Sets the wrapper, driver and fine tuning back to Automatic. Installed drivers are kept. LSFG goes back to Native.</string>
+
+    <!-- Only Dev builds show this. -->
+    <string name="fw_wrapper_gamenative_next" translatable="false">GameNative 27 Dec</string>
 </resources>

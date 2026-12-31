@@ -1,8 +1,8 @@
 package app.gamenative.wow.debug
 
+import app.gamenative.wow.touch.LinePicture
+import app.gamenative.wow.touch.LineRow
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,34 +18,37 @@ class DebugStripTest {
             Frame(number.toInt(), start.toInt(), hex.chunked(2).map { it.toInt(16).toChar() }.joinToString(""), IntArray(cells.length) { cells[it] - '0' })
         }
 
-    private fun bytes(frame: Frame) = IntArray(DebugStrip.BYTES).also { DebugStrip.unpack(frame.cells, DebugStrip.BYTES, false, it) }
+    private fun bytes(frame: Frame) = IntArray(DebugStrip.BYTES).also { LineRow.unpack(frame.cells, DebugStrip.BYTES, false, it) }
 
-    private fun picture(cells: IntArray, width: Int, height: Int, stride: Int, blueFirst: Boolean): ByteBuffer {
-        val out = ByteBuffer.allocateDirect(stride * height * 4).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in cells.indices) for (y in 0 until 4) for (x in 0 until 4) {
-            val row = height - 5 - 4 * (i / 160) - y - 1
-            val at = (row * stride + 4 * (i % 160) + x) * 4
-            // Not pure: scaling and colour settings leave some light in an off channel.
-            fun channel(bit: Int) = (if (cells[i] shr bit and 1 == 1) 220 else 30).toByte()
-            out.put(at, channel(if (blueFirst) 0 else 2)).put(at + 1, channel(1)).put(at + 2, channel(if (blueFirst) 2 else 0))
-        }
-        return out
-    }
+    private fun read(picture: LinePicture) = picture.row()?.let { DebugStrip.read(picture.data, it) }
 
     @Test fun readsTheFixtureFromAPicture() {
         DebugStrip.reset()
-        for (blueFirst in listOf(false, true)) for (frame in fixture) {
-            val read = DebugStrip.read(picture(frame.cells, 1280, 720, 1344, blueFirst), 1344, 1280, 720)
-            assertEquals(bytes(frame).toList(), read?.toList())
+        for (beacon in listOf(null, LinePicture.message(5))) for (blueFirst in listOf(false, true)) for (frame in fixture) for (width in listOf(378, 596, 1766)) {
+            assertEquals(bytes(frame).toList(), read(LinePicture(beacon, frame.cells, width, stride = width + 64, blueFirst = blueFirst))?.toList())
             assertEquals(blueFirst, DebugStrip.swapped)
         }
     }
 
-    @Test fun aDamagedFrameOrNoStripIsNothing() {
-        val cells = fixture[0].cells.copyOf().also { it[200] = it[200] xor 2 }
-        assertNull(DebugStrip.read(picture(cells, 1280, 720, 1280, false), 1280, 1280, 720))
-        assertNull(DebugStrip.read(ByteBuffer.allocateDirect(1280 * 720 * 4), 1280, 1280, 720))
-        assertNull("a picture narrower than the strip", DebugStrip.read(ByteBuffer.allocateDirect(320 * 200 * 4), 320, 320, 200))
+    @Test fun aDamagedFrameOrNoLogIsNothing() {
+        val cells = fixture[0].cells
+        assertNull(read(LinePicture(log = cells.copyOf().also { it[200] = it[200] xor 2 })))
+        assertNull("partly covered", read(LinePicture(log = cells).cover(100, 140)))
+        assertNull("only the beacon", read(LinePicture(LinePicture.message(5))))
+        assertNull("a picture narrower than the line", read(LinePicture(log = cells, width = 300)))
+    }
+
+    /** The beacon's cells end at 57 and leave some numbers open; the log's end at 377. */
+    @Test fun aLineDrawnForASmallerPictureIsRead() {
+        val row = LineRow()
+        for (short in listOf(1, 5, 22, 40)) for ((width, height) in listOf(1766 to 816, 1342 to 1074)) for (about in short - 3..short + 3) {
+            DebugStrip.reset()
+            val picture = LinePicture(LinePicture.message(5), fixture[0].cells, width, height, short = short)
+            assertTrue(row.open(picture.data, picture.stride, width, height))
+            row.short = about.coerceIn(1, LineRow.MAX_SHORT)
+            assertEquals("$short in ${width}x$height from $about", bytes(fixture[0]).toList(), DebugStrip.find(picture.data, row, width)?.toList())
+            assertTrue("$short found ${row.short}", row.short in short - 1..short + 1)
+        }
     }
 
     @Test fun framesBecomeLinesOnTheAppsClock() {

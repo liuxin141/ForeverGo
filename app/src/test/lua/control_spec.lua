@@ -129,6 +129,63 @@ assert(binds[ctlOwner]["CTRL-SHIFT-\\"] == "ForeverywhereTouchCtl:OPEN_HUB", "op
 click(nil, "OPEN_HUB")
 assert(hubOpens == 1, "open hub")
 
+-- The phone was folded: the game is asked once to take its window's new size and the measures of that screen replace the current
+-- ones, without a reload. Only a screen the app has never seen needs one, after combat.
+do
+	local updates, later, screens = 0, {}, 0
+	local oldTimer, app = C_Timer, ns.app
+	local screen, rects, dp, cutout = app.screen, app.rects, ns.Dp(1), ns.Cutout()
+	local launchStick, w, h = app.rects.stick, 3120, 1440
+	local function run() local jobs = later later = {} for _, fn in ipairs(jobs) do fn() end end
+	GetPhysicalScreenSize = function() return w, h end
+	local oldWidth = UIParent.GetWidth
+	UIParent.GetWidth = function() return 768 * w / h end
+	UpdateWindow = function() updates = updates + 1 end
+	C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+	screen.follows = true
+	ns.Listen("FWT_SCREEN", function() screens = screens + 1 end)
+	assert(binds[ctlOwner]["CTRL-SHIFT-F5"] == "ForeverywhereTouchCtl:SCREEN", "screen chord bound")
+
+	-- The game's event comes first (its caption makes the size it tells a little lower), the app's request may follow it.
+	w, h = 1010, 888
+	ns.Fire("DISPLAY_SIZE_CHANGED")
+	assert(app.screen == screen and screen.w == 2184 and screen.density == 2.625, "the other screen's measures, in the same table")
+	assert(app.rects == rects and rects.stick[2] == 0.58 and rects.latch[2] == 0.837, "and its touch rects")
+	assert(math.abs(ns.Dp(1) - 768 / (1968 / 2.625)) < 1e-6 and ns.Cutout() == 0, "dp follows")
+	click(nil, "SCREEN")
+	assert(updates == 1, "one request")
+	run()
+	assert(not ns.screenWanted and screens == 2, "no reload, the HUD is laid out again")
+
+	-- Half-way sizes while it changes are no screen of the phone.
+	w, h = 1010, 628
+	ns.Fire("DISPLAY_SIZE_CHANGED")
+	assert(screen.w == 2184, "kept while the window changes")
+	w, h = 1466, 676
+	ns.Fire("DISPLAY_SIZE_CHANGED")
+	assert(screen.w == 3120 and rects.stick == launchStick and ns.Dp(1) == dp and ns.Cutout() == cutout, "back as launched")
+	w, h = 1010, 910
+	ns.Fire("DISPLAY_SIZE_CHANGED")
+	assert(screen.w == 2184, "and open again")
+
+	-- A shape nobody told it about.
+	w, h = 1600, 900
+	click(nil, "SCREEN")
+	lockdown = true
+	run()
+	assert(not ns.screenWanted, "no reload in combat")
+	lockdown = false
+	ns.Fire("PLAYER_REGEN_ENABLED")
+	assert(ns.screenWanted and ns.reloadWanted, "an unknown screen asks for a reload after combat")
+
+	w, h = 3120, 1440
+	ns.Fire("DISPLAY_SIZE_CHANGED")
+	assert(screen.w == 3120, "as launched for the rest of this spec")
+	screen.follows, ns.screenWanted = nil, nil
+	ns.UpdateReload()
+	C_Timer, UpdateWindow, GetPhysicalScreenSize, UIParent.GetWidth = oldTimer, nil, nil, oldWidth
+end
+
 -- padStyle off: style left alone.
 click(nil, "SESSION_TOUCH")
 ns.Set("padStyle", false)
@@ -226,7 +283,61 @@ assert(not ns.Session() and ns.SessionKind() == "pad" and ns.Secure.attrs.sessio
 
 writes = bootSession({ session = { v = "pad", at = 2000 } }, { v = "touch", at = 1000 }, "0")
 assert(writes == 1 and cvars.InputDeviceInterfaceStyle == "1", "a different style is still written once")
-assert(not ns.styleWritten and not ns.reloadWanted, "the boot write asks for no reload (no loop)")
+assert(ns.styleWritten and ns.reloadWanted, "this load's UI was built for the other style: it asks for a reload")
+writes = bootSession(ForeverGoCharDB, { v = "touch", at = 1000 }, "0")
+assert(writes == 1 and not ns.reloadWanted, "a style that does not hold asks no second time (no loop)")
+
+-- Dev 263, 06:51:51: Virtual pad, and back to Touch nine seconds later in the loading screen. The key is lost there, but Settings.lua
+-- has the new mode already (a new size of the screen writes it), so the load comes up in Touch with the pad's style. And the other
+-- way round, and with Desktop, which shares its style with Touch and its addon with the controller.
+local function reload(launch) return bootSession(ForeverGoCharDB, launch, cvars.InputDeviceInterfaceStyle) end
+for _, case in ipairs({ { "touch", "pad", "0", "1" }, { "pad", "touch", "1", "0" }, { "desktop", "pad", "0", "1" }, { "pad", "desktop", "1", "0" } }) do
+	local first, chosen, style, other = table.unpack(case)
+	local name = first .. ", " .. chosen .. ", " .. first
+	clock = 5000
+	bootSession({}, { v = first, at = 5000 }, style)
+	assert(not ns.reloadWanted, name .. ": a plain start asks for nothing")
+	clock = 5010
+	click(nil, "SESSION_" .. chosen:upper())
+	assert(cvars.InputDeviceInterfaceStyle == other, name .. ": written live")
+	writes = reload({ v = first, at = 5019 })
+	assert(ns.SessionKind() == first and writes == 1 and cvars.InputDeviceInterfaceStyle == style, name .. ": the last choice is loaded")
+	assert(ns.reloadWanted, name .. ": but its UI is the other style's, so one more reload")
+	writes = reload({ v = first, at = 5019 })
+	assert(ns.SessionKind() == first and writes == 0 and not ns.reloadWanted, name .. ": which is the last")
+	-- The same again in the same run.
+	clock = 5030
+	click(nil, "SESSION_" .. chosen:upper())
+	reload({ v = first, at = 5039 })
+	assert(ns.reloadWanted, name .. ": a second quick switch counts anew")
+	-- Another live switch before that reload came, and back in its loading screen.
+	clock = 5050
+	click(nil, "SESSION_" .. chosen:upper())
+	reload({ v = first, at = 5059 })
+	assert(ns.reloadWanted, name .. ": also when the reload before it never came")
+	reload({ v = first, at = 5059 })
+	assert(not ns.reloadWanted, name .. ": and rests again")
+end
+
+-- Tapping back and forth in the loading screens: each load asks for the last choice's, and the first quiet one ends it.
+bootSession({}, { v = "touch", at = 5000 }, "0")
+for n = 1, 6 do
+	local mode = n % 2 == 1 and "pad" or "touch"
+	reload({ v = mode, at = 5000 + n })
+	assert(ns.SessionKind() == mode and ns.reloadWanted, "tap " .. n)
+end
+reload({ v = "touch", at = 5006 })
+assert(ns.SessionKind() == "touch" and cvars.InputDeviceInterfaceStyle == "0" and not ns.reloadWanted, "quiet after the last tap")
+
+-- In a fight the style waits, and with it the reload it asks for.
+bootSession({}, { v = "touch", at = 5000 }, "0")
+lockdown = true
+writes = reload({ v = "pad", at = 5010 })
+assert(writes == 0 and not ns.reloadWanted, "nothing in the fight")
+lockdown = false
+ns.Fire("PLAYER_REGEN_ENABLED")
+assert(cvars.InputDeviceInterfaceStyle == "1" and ns.reloadWanted, "the right style and one reload after it")
+assert(reload({ v = "pad", at = 5010 }) == 0 and not ns.reloadWanted, "then rest")
 
 writes = bootSession({ session = { v = "pad", at = 1000 } }, { v = "touch", at = 3000 }, "0")
 assert(writes == 0 and ns.Session() and ns.SessionKind() == "touch" and ns.Secure.shown == true, "a newer launch mode wins")

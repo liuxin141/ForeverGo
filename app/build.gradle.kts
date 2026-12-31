@@ -66,8 +66,8 @@ android {
         val githubRepo = providers.gradleProperty("foreverGoRepo").orNull ?: "racha/ForeverGo"
         buildConfigField("String", "GITHUB_REPO", "\"${javaString(githubRepo)}\"")
 
-        versionCode = 133
-        versionName = "0.0.1-beta.5.5"
+        versionCode = 134
+        versionName = "0.0.1-beta.6"
 
         // Key wins (direct), else proxy, else GitHub only.
         val curseForgeKey = apiKey("CURSEFORGE_API_KEY")
@@ -83,7 +83,7 @@ android {
         manifestPlaceholders["appLabel"] = if (dev) "ForeverGo Dev" else "@string/app_name"
         if (dev) {
             applicationIdSuffix = ".dev"
-            versionCode = 236
+            versionCode = 267
             versionName = "1.2"
             versionNameSuffix = "-dev"
         }
@@ -206,6 +206,7 @@ android {
     sourceSets {
         if (providers.gradleProperty("dev").isPresent) {
             getByName("main").java.srcDir("src/dev/java")
+            getByName("main").assets.srcDir("src/dev/assets")
             getByName("test").java.srcDir("src/testDev/java")
             // A source set takes one manifest, so the Dev one goes to the build types, which have none of their own.
             listOf("debug", "release").forEach { getByName(it).manifest.srcFile("src/dev/AndroidManifest.xml") }
@@ -221,6 +222,28 @@ android {
         ignoreFormatFailures  = false
     }
 
+}
+
+/** Puts the repository's own LICENSE and THIRD_PARTY_NOTICES in the assets: the GPL and others ask for their text in every copy of the app. */
+abstract class CopyNotices : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val notices: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        notices.forEach { it.copyTo(assets.file(it.name).get().asFile, overwrite = true) }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val copy = tasks.register<CopyNotices>("copyNotices${variant.name.replaceFirstChar { it.uppercase() }}") { notices.from(rootProject.files("LICENSE", "THIRD_PARTY_NOTICES")) }
+        variant.sources.assets?.addGeneratedSourceDirectory(copy, CopyNotices::assets)
+    }
 }
 
 dependencies {
@@ -240,6 +263,7 @@ dependencies {
     // Support
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.window)
     implementation(libs.datastore.preferences)
     implementation(libs.jetbrains.kotlinx.json)
     implementation(libs.kotlin.coroutines)

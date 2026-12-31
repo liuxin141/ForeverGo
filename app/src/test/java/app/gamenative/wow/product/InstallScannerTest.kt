@@ -2,17 +2,22 @@ package app.gamenative.wow.product
 
 import android.content.Context
 import android.os.Environment
+import android.os.Process
+import android.os.storage.StorageManager
 import androidx.test.core.app.ApplicationProvider
 import app.gamenative.utils.StorageUtils
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowEnvironment
+import org.robolectric.shadows.StorageVolumeBuilder
 
 @RunWith(RobolectricTestRunner::class)
 class InstallScannerTest {
@@ -104,5 +109,24 @@ class InstallScannerTest {
         Files.createSymbolicLink(File(dir, "self").toPath(), dir.toPath())
         install(File(sd, "WoW"), "wowf")
         assertEquals(1, InstallScanner.scan(listOf(sd), maxDepth = 6).size)
+    }
+
+    @Test
+    fun aDriveMountedForTheSystemOnlyIsAPlaceForTheGame() {
+        val drive = File("/mnt/media_rw/B004-C89B")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val volume = StorageVolumeBuilder("public:8,66", drive, "VERBATIM", Process.myUserHandle(), Environment.MEDIA_MOUNTED).setIsRemovable(true).build()
+        shadowOf(context.getSystemService(StorageManager::class.java)).addStorageVolume(volume)
+
+        assertTrue(drive in InstallScanner.storageRoots(context))
+    }
+
+    @Test
+    fun anUnreadableSystemDriveNeedsARestartOnlyWithoutTheGroup() {
+        val drive = File("/mnt/media_rw/B004-C89B")
+        assertTrue(InstallScanner.needsAppRestart(drive, "Name:\tgo\nGroups:\t3003 9997 20345 \n"))
+        assertFalse(InstallScanner.needsAppRestart(drive, "Name:\tgo\nGroups:\t1077 3003 9997 \n"))
+        assertFalse(InstallScanner.needsAppRestart(drive, ""))
+        assertFalse(InstallScanner.needsAppRestart(File("/storage/B004-C89B"), "Groups:\t3003\n"))
     }
 }

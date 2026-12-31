@@ -39,7 +39,8 @@ class OpenerButton(context: Context, private val menu: Boolean, open: (View) -> 
 
     private fun sync() {
         val (keyboard, quickMenu) = Openers.load(context)
-        visibility = if ((if (menu) quickMenu else keyboard) == Opener.BUTTON) VISIBLE else GONE
+        val virtualPad = TouchSettings.uiMode(context) == UiMode.VIRTUAL_PAD
+        visibility = if (!virtualPad && (if (menu) quickMenu else keyboard) == Opener.BUTTON) VISIBLE else GONE
         // Android buzzes for the long press by itself.
         isHapticFeedbackEnabled = TouchSettings.bool(context, TouchOption.HAPTICS)
     }

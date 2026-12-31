@@ -100,5 +100,5 @@ end
 
 -- A grid of an older version is carried over or made again, unless the wheel has to wait: then the wheel it is. By now every control has its size.
 ns.Listen("PLAYER_ENTERING_WORLD", function()
-	if ns.char.mode == "grid" and not Grid.On() then ns.AfterCombat("grid:remake", function() Grid.SetMode("grid") end) end
+	if ns.char.mode == "grid" and not Grid.On() and not ns.Fishing() and ns.ScreenSettled() then ns.AfterCombat("grid:remake", function() Grid.SetMode("grid") end) end
 end)

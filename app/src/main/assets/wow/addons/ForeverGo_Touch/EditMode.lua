@@ -62,7 +62,7 @@ local function samePlace(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
 
 	return a.link == b.link and a.point == b.point and a.x == b.x and a.y == b.y and a.scale == b.scale and a.visible == b.visible
-		and a.vertical == b.vertical and a.square == b.square
+		and a.vertical == b.vertical and a.square == b.square and a.h == b.h
 end
 
 -- The draft holds only what the session changed (false = reset to default) and each id's place before it. Places changed
@@ -153,7 +153,7 @@ end
 local function isHidden(def) return ns.Place(def.id).visible == false end
 
 local function shownInEdit(def)
-	if not def.frame or ns.Fixed(def) then return false end
+	if not def.frame or ns.Fixed(def) or def.when and not def.when() then return false end
 	if not def.removable then return true end
 
 	return def.frame:IsShown() or isHidden(def)
@@ -241,14 +241,14 @@ local function paintRow()
 	end
 	if option then
 		own.option.label:SetText(option.label)
-		own.option:SetWidth(own.option.label:GetStringWidth() + 2 * ns.Dp(8))
+		own.option:SetWidth(own.option.label:GetStringWidth() + 2 * B.dp(8))
 		own.option:Set(optionOn(def))
 		parts[#parts + 1] = own.option
 	end
 	for _, it in ipairs({ B.look.WIDE, own.reset, def.removable and B.row.remove or nil }) do parts[#parts + 1] = it end
 	B.row.remove:Set(false)
-	if def.fixed then
-		own.note:SetText(def.fixed)
+	if def.note then
+		own.note:SetText(def.note(place))
 		parts[#parts + 1] = own.note
 	end
 	B.ShowRow({ frame = def.icon or def.frame, square = place.square, name = def.name or def.id, label = setting and setting.label, size = { value .. "%", value > low, value < high }, parts = parts,
@@ -332,6 +332,8 @@ function EM.MoveTo(id, l, t)
 	else
 		local point, x, y = EM.Anchor(l, t, l + w, t + h, W, H)
 		place.point, place.x, place.y = point, round(ns.Unit(x)), round(ns.Unit(y))
+		-- def.height: the frame's height follows something else until its first move, which keeps the height of that moment.
+		if def.height then place.h = place.h or round(ns.Unit(def.height())) end
 	end
 	ns.SetPlace(id, place)
 	local m = S.movers[id]
@@ -351,8 +353,6 @@ EM.Cursor = cursor
 local function onUpdate(m)
 	local press = S.press
 	if not press then return end
-
-	if m.def.fixed then return end
 
 	local cx, cy = cursor()
 	local dx, dy = cx - press.cx, cy - press.cy
@@ -432,10 +432,10 @@ local function newMover(def)
 end
 
 -- No box: the grid's own buttons are moved in its view, and it leaves out what this character never has. With the Action bars switch off
--- the wheel's buttons are not there either.
+-- the wheel's buttons and the totem bar are not there either.
 local function noBox(id)
 	local has = ns.Grid.Has(id)
-	return gridView() ~= nil and (has or not ns.Grid.Used(id)) or has and id ~= "bags" and not ns.Grid.Bars()
+	return gridView() ~= nil and (has or not ns.Grid.Used(id)) or (has and id ~= "bags" or id == "totems") and not ns.Grid.Bars()
 end
 
 function EM.RefreshAll()
@@ -529,7 +529,8 @@ function EM.Reset(id)
 	if not (S.open and def) then return end
 
 	push(id, "reset")
-	setRaw(id, nil)
+	-- An empty place is its default; without one def.from's place would count again.
+	setRaw(id, def.from and {} or nil)
 	-- def.resets: settings that belong to the element alone, back to their defaults with its place.
 	for _, key in ipairs(def.resets or {}) do ns.Set(key, ns.DEFAULTS[key]) end
 	syncMover(def, true)
@@ -765,6 +766,7 @@ function syncView()
 	B.Show(grid and "grid" or "wheel")
 	EM.Deselect()
 	if ns.GridEdit then ns.GridEdit.Show(grid ~= nil) end
+	B.Fit()
 	EM.LayoutGrid()
 	EM.RefreshAll()
 	notify()
@@ -788,9 +790,11 @@ local function leave(back) if back then back() elseif ns.Hub then ns.Hub.Open("l
 function EM.Enter(back)
 	if S.open or not ns.char then return end
 	if InCombatLockdown() then return ns.Print(COMBAT_MSG) end
+	if ns.Fishing() then return ns.Print(ns.FishingRefuses("Edit Mode")) end
 
 	S.back = back
 	build()
+	B.Fit()
 	begin()
 	S.selected = nil
 	-- A draft without base is a whole-layout copy from before .49: it would put back places changed since, so it goes.
@@ -951,6 +955,7 @@ end)
 ns.Listen("FWT_SCREEN", function()
 	if not S.open then return end
 
+	B.Fit()
 	EM.LayoutGrid()
 	EM.RefreshAll()
 end)

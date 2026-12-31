@@ -34,7 +34,9 @@ import app.gamenative.utils.LocaleHelper
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.components.ForeverGoSplash
 import app.gamenative.wow.GameCloser
+import app.gamenative.wow.VirtualPadMode
 import app.gamenative.wow.touch.BatterySaver
+import app.gamenative.wow.touch.VirtualPadOrientation
 import app.gamenative.wow.ui.BackPressGuard
 import com.winlator.core.AppUtils
 import com.winlator.inputcontrols.ControllerManager
@@ -216,11 +218,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.gamenative.wow.StallWatchdog.setForeground(true)
         BatterySaver.onVisible(true)
     }
 
     override fun onStop() {
         super.onStop()
+        app.gamenative.wow.StallWatchdog.setForeground(false)
         BatterySaver.onVisible(false)
     }
 
@@ -331,9 +335,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // ForeverGo is landscape only: portrait and unspecified requests fall back to sensor landscape.
+    // ForeverGo is landscape only, but for the fishing mode and the Virtual pad: portrait and unspecified requests fall back to sensor landscape.
     private fun setOrientationTo(conformTo: EnumSet<Orientation>) {
+        val pad = VirtualPadMode.orientation
         requestedOrientation = when {
+            app.gamenative.wow.FishingMode.on -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            pad == VirtualPadOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_USER
+            pad == VirtualPadOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            pad == VirtualPadOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             conformTo.contains(Orientation.LANDSCAPE) && !conformTo.contains(Orientation.REVERSE_LANDSCAPE) -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             conformTo.contains(Orientation.REVERSE_LANDSCAPE) && !conformTo.contains(Orientation.LANDSCAPE) -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
             else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

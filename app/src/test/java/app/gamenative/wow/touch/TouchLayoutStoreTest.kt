@@ -159,4 +159,41 @@ class TouchLayoutStoreTest {
         assertEquals(1.5f, TouchLayoutStore.load(context, "WoW2").elements.first { it.id == "mic" }.scale, 1e-4f)
         assertEquals(1f, TouchLayoutStore.load(context, "default").elements.first { it.id == "mic" }.scale, 1e-4f)
     }
+
+    /** The owner's Jump after a turn of the fishing mode in Dev 239, saved half-way between two screen sizes. */
+    @Test fun aControlSavedOffTheScreenComesBack() {
+        val layout = TouchLayoutStore.defaults().let { d ->
+            d.copy(elements = d.elements.map { p ->
+                when (p.id) {
+                    "key:JUMP" -> p.copy(anchor = Anchor.BOTTOMLEFT, xDp = -33.4f, scale = 1.1f)
+                    "mic" -> p.copy(anchor = Anchor.TOPRIGHT, xDp = 0f, yDp = 46f)
+                    // Half over the edge is where a player can put one.
+                    "key:CHAT" -> p.copy(xDp = -10f)
+                    else -> p
+                }
+            })
+        }
+        val fixed = TouchLayoutStore.onScreen(layout, w, h, density).elements.associateBy { it.id }
+        assertEquals(Placed("key:JUMP", Anchor.BOTTOMRIGHT, 168.5f, 22f, scale = 1.1f), fixed["key:JUMP"])
+        layout.elements.filter { it.id != "key:JUMP" }.forEach { assertEquals(it, fixed[it.id]) }
+        assertEquals(TouchLayoutStore.defaults(), TouchLayoutStore.onScreen(TouchLayoutStore.defaults(), w, h, density))
+    }
+
+    @Test fun uprightTheControlsAreClearOfTheWheelAndOfEachOther() {
+        val rects = TouchLayoutStore.defaults().elements.filter { it.id != "key:USE" }.map(TouchLayoutStore::upright)
+            .associate { it.id to TouchLayoutStore.bounds(it, h, w, density, SafeArea(34f, 100f)).map { px -> px / density } }
+        val (width, height) = h / density to w / density
+        rects.forEach { (id, r) -> assertTrue("$id $r", r[0] >= 0 && r[1] >= height / 2 - 20 && r[2] <= width && r[3] <= height) }
+        assertEquals("the stick in the corner", listOf(0f, height), rects.getValue("stick").let { listOf(it[0], it[3]) })
+        assertTrue("room for the ring", rects.getValue("stick")[2] >= 2 * TouchSpec.STICK_R_DP)
+        // The chat button and the latch lie on the stick's zone, over it, but not on its ring.
+        val list = rects.filterKeys { it != "stick" }.toList()
+        for ((i, a) in list.withIndex()) for (b in list.drop(i + 1)) {
+            val (p, q) = a.second to b.second
+            assertTrue("${a.first} and ${b.first}", p[2] <= q[0] || q[2] <= p[0] || p[3] <= q[1] || q[3] <= p[1])
+        }
+        // The addon draws Jump and Chat at the same places.
+        val lua = java.io.File("src/main/assets/wow/addons/ForeverGo_Touch/Fishing.lua").readText()
+        listOf("chat = 312", "line = 30", "side = 8", "CHAT = { \"BOTTOMLEFT\", 11, 11 }", "MIC = { \"BOTTOMRIGHT\", 12, L.chat }", "LATCH = { \"BOTTOMLEFT\", L.side, 162 }", "JUMP = { \"BOTTOMRIGHT\", 168.5, 22 }").forEach { assertTrue(it, it in lua) }
+    }
 }

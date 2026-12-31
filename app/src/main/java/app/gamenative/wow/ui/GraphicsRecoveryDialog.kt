@@ -89,6 +89,7 @@ private fun setupLabel(setup: GraphicsSetup): String {
             GraphicsWrapper.AUTO -> R.string.fw_wrapper_automatic
             GraphicsWrapper.STANDARD -> R.string.fw_wrapper_standard
             GraphicsWrapper.GAMENATIVE -> R.string.fw_wrapper_gamenative
+            GraphicsWrapper.GAMENATIVE_NEXT -> R.string.fw_wrapper_gamenative_next
         },
     )
     return stringResource(R.string.fw_recovery_setup, wrapper, setup.effectiveDriver, RenderSize.fromKey(setup.resolution).label)

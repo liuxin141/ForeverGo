@@ -8,40 +8,59 @@ import com.winlator.xconnector.XOutputStream;
 import com.winlator.xconnector.XStreamLock;
 import com.winlator.xserver.Keyboard;
 import com.winlator.xserver.XClient;
+import com.winlator.xserver.XKeycode;
+import com.winlator.xserver.errors.BadValue;
 import com.winlator.xserver.errors.XRequestError;
 
 import java.io.IOException;
 
 public abstract class KeyboardRequests {
+    /**
+     * The keys behind each modifier bit, in protocol order: Shift, Lock, Control, Mod1 to Mod5. KEY_NONE is an unused place.
+     * Must agree with Keyboard.getModifierFlag. Clients look for the Num Lock key here to learn which bit it has.
+     */
+    private static final XKeycode[][] MODIFIER_KEYS = {
+        {XKeycode.KEY_SHIFT_L, XKeycode.KEY_SHIFT_R},
+        {XKeycode.KEY_CAPS_LOCK, XKeycode.KEY_NONE},
+        {XKeycode.KEY_CTRL_L, XKeycode.KEY_CTRL_R},
+        {XKeycode.KEY_ALT_L, XKeycode.KEY_ALT_R},
+        {XKeycode.KEY_NUM_LOCK, XKeycode.KEY_NONE},
+        {XKeycode.KEY_NONE, XKeycode.KEY_NONE},
+        {XKeycode.KEY_NONE, XKeycode.KEY_NONE},
+        {XKeycode.KEY_NONE, XKeycode.KEY_NONE},
+    };
+    private static final int KEYS_PER_MODIFIER = 2;
+
     public static void getKeyboardMapping(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
-        byte firstKeycode = inputStream.readByte();
+        int firstKeycode = inputStream.readUnsignedByte();
         int count = inputStream.readUnsignedByte();
         inputStream.skip(2);
+        if (firstKeycode < Keyboard.MIN_KEYCODE || firstKeycode + count - 1 > Keyboard.MAX_KEYCODE) throw new BadValue(firstKeycode);
+
+        int first = (firstKeycode - Keyboard.MIN_KEYCODE) * KEYSYMS_PER_KEYCODE;
+        int length = count * KEYSYMS_PER_KEYCODE;
 
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);
             outputStream.writeByte(KEYSYMS_PER_KEYCODE);
             outputStream.writeShort(client.getSequenceNumber());
-            outputStream.writeInt(count);
+            outputStream.writeInt(length);
             outputStream.writePad(24);
 
-            int i = firstKeycode - Keyboard.MIN_KEYCODE;
-            while (count != 0) {
-                outputStream.writeInt(client.xServer.keyboard.keysyms[i]);
-                count--;
-                i++;
-            }
+            for (int i = 0; i < length; i++) outputStream.writeInt(client.xServer.keyboard.keysyms[first + i]);
         }
     }
 
     public static void getModifierMapping(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         try (XStreamLock lock = outputStream.lock()) {
             outputStream.writeByte(RESPONSE_CODE_SUCCESS);
-            outputStream.writeByte((byte)1);
+            outputStream.writeByte((byte)KEYS_PER_MODIFIER);
             outputStream.writeShort(client.getSequenceNumber());
-            outputStream.writeInt(2);
+            outputStream.writeInt(2 * KEYS_PER_MODIFIER);
             outputStream.writePad(24);
-            outputStream.writePad(8);
+            for (XKeycode[] keys : MODIFIER_KEYS) {
+                for (XKeycode key : keys) outputStream.writeByte(key.getId());
+            }
         }
     }
 }

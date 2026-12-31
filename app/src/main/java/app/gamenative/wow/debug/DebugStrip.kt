@@ -1,33 +1,31 @@
 package app.gamenative.wow.debug
 
 import android.os.SystemClock
+import app.gamenative.wow.touch.BeaconLine
+import app.gamenative.wow.touch.LineRow
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
- * The addon's log as it comes out of the game: ForeverGo/Debug.lua paints it as colour cells at the bottom left of the picture,
- * and this reads them from each frame the game presents. Two rows of [COLUMNS] cells above the beacon's, 4 px each, 3 bits a cell
- * (red, green and blue on or off, most significant bit first), so one frame carries [BYTES] bytes:
+ * The addon's log as it comes out of the game: ForeverGo/Debug.lua paints it on its line at the bottom of the picture ([LineRow]), right
+ * after the beacon, and this reads it from each frame the game presents. [CELLS] pixels with 3 bits each, most significant bit first, so
+ * one frame carries [BYTES] bytes:
  *
  * 'D', version 3, the frame's number (two bytes), where the first whole line starts in the text (255: none does),
- * [TEXT] bytes of text filled up with zeros, Fletcher-16 over all of it (sum2, sum1).
+ * [TEXT] bytes of text filled up with zeros, Fletcher-16 modulo 256 over all of it (sum2, sum1).
  *
  * The text is one stream cut into frames. Lines are `<GetTime in ms> <part> <level> <text>`, and `~<GetTime in ms>` sets the clock.
  * A frame with a number twice is read once; a missing number is a gap, written down, and reading goes on at the next whole line.
  */
 internal object DebugStrip {
-    const val COLUMNS = 160
-    const val ROWS = 2
-    const val CELLS = COLUMNS * ROWS
+    const val FIRST = BeaconLine.FIRST + BeaconLine.CELLS
+    const val CELLS = 320
     const val BYTES = CELLS * 3 / 8
     const val HEADER = 5
     const val TEXT = BYTES - HEADER - 2
     const val MAGIC = 0x44
     const val VERSION = 3
-    private const val CELL_PX = 4
-    private const val FIRST_ROW_FROM_BOTTOM = 7
-    private const val ON = 127
     private const val NO_START = 255
+    private const val NEAR = 12
     private const val FRAMES = 65_536
 
     private val cells = IntArray(CELLS)
@@ -41,36 +39,40 @@ internal object DebugStrip {
     @Synchronized
     fun reset() = stream.reset()
 
-    /** X thread. Returns after two cells when there is no strip, and after eight when the frame was already read. */
+    /** X thread. Returns after two cells when there is no log, and after eight when the frame was already read. */
     @Synchronized
-    fun onFrame(data: ByteBuffer, stride: Int, width: Int, height: Int) {
-        val frame = read(data, stride, width, height) ?: return
+    fun onFrame(data: ByteBuffer, row: LineRow, width: Int) {
+        val frame = find(data, row, width) ?: return
         stream.add(frame, SystemClock.elapsedRealtime())
     }
 
-    /** The frame's bytes, or null without a strip, with a broken one or with the one read last. */
-    internal fun read(data: ByteBuffer, stride: Int, width: Int, height: Int): IntArray? {
-        val pitch = if (stride > 0) stride else width
-        val top = (height - FIRST_ROW_FROM_BOTTOM - CELL_PX * (ROWS - 1)) * pitch * 4
-        if (top < 0 || width < COLUMNS * CELL_PX || (height - FIRST_ROW_FROM_BOTTOM) * pitch * 4 + COLUMNS * CELL_PX * 4 > data.capacity()) return null
-
-        val little = data.order() == ByteOrder.LITTLE_ENDIAN
-        fun cell(i: Int): Int {
-            val y = height - FIRST_ROW_FROM_BOTTOM - CELL_PX * (i / COLUMNS)
-            val raw = data.getInt((y * pitch + CELL_PX * (i % COLUMNS) + CELL_PX / 2) * 4)
-            val pixel = if (little) Integer.reverseBytes(raw) else raw
-            return (if (pixel ushr 24 > ON) 4 else 0) or (if (pixel ushr 16 and 255 > ON) 2 else 0) or (if (pixel ushr 8 and 255 > ON) 1 else 0)
+    /** [read], when the beacon only told about how wide the cells are ([LineRow.short]): this far out one number fits, and it is kept. */
+    internal fun find(data: ByteBuffer, row: LineRow, width: Int): IntArray? {
+        read(data, row)?.let { return it }
+        val about = row.short
+        if (about == 0) return null
+        for (short in about - NEAR..about + NEAR) {
+            if (short < 0 || !row.fits(short, width)) continue
+            row.short = short
+            read(data, row)?.let { return it }
         }
+        row.short = about
+        return null
+    }
+
+    /** The frame's bytes, or null without a log, with a broken one or with the one read last. */
+    internal fun read(data: ByteBuffer, row: LineRow): IntArray? {
+        fun cell(i: Int) = row.cell(data, FIRST + i)
         // 'D' is 010 001 00.: the same green-and-blue cells read 2, 1 or, blue first, 2, 4.
         cells[0] = cell(0)
         cells[1] = cell(1)
         if (cells[0] != 2 || cells[1] != 1 && cells[1] != 4) return null
         val blueFirst = cells[1] == 4
         for (i in 2 until 11) cells[i] = cell(i)
-        unpack(cells, 4, blueFirst, bytes)
+        LineRow.unpack(cells, 4, blueFirst, bytes)
         if (bytes[0] != MAGIC || bytes[1] != VERSION || bytes[2] * 256 + bytes[3] == stream.number) return null
         for (i in 11 until CELLS) cells[i] = cell(i)
-        unpack(cells, BYTES, blueFirst, bytes)
+        LineRow.unpack(cells, BYTES, blueFirst, bytes)
         val (b, a) = fletcher(bytes, BYTES - 2)
         if (bytes[BYTES - 2] != b || bytes[BYTES - 1] != a) return null
 
@@ -78,23 +80,12 @@ internal object DebugStrip {
         return bytes
     }
 
-    internal fun unpack(cells: IntArray, count: Int, swapped: Boolean, into: IntArray) {
-        for (n in 0 until count) {
-            var value = 0
-            for (bit in n * 8 until n * 8 + 8) {
-                val cell = cells[bit / 3]
-                val at = bit % 3
-                value = value shl 1 or (cell shr (if (swapped) at else 2 - at) and 1)
-            }
-            into[n] = value
-        }
-    }
-
-    internal fun fletcher(bytes: IntArray, count: Int): Pair<Int, Int> {
+    /** Modulo 256, not 255: there a dark byte and a lit one count the same. */
+    private fun fletcher(bytes: IntArray, count: Int): Pair<Int, Int> {
         var (a, b) = 0 to 0
         for (n in 0 until count) {
-            a = (a + bytes[n]) % 255
-            b = (b + a) % 255
+            a = (a + bytes[n]) % 256
+            b = (b + a) % 256
         }
         return b to a
     }

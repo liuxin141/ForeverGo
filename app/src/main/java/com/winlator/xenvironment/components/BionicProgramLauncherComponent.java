@@ -63,6 +63,8 @@ import app.gamenative.wow.debug.SignalLog;
 public class BionicProgramLauncherComponent extends GuestProgramLauncherComponent {
     private String guestExecutable;
     private static int pid = -1;
+    // Counts the launched programs. Like pid it belongs to the newest one.
+    private static int launches = 0;
     private String[] bindingPaths;
     private EnvVars envVars;
     private WineInfo wineInfo;
@@ -366,6 +368,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (wowHostname != null) envVars.put(MachineIdentity.ENV_HOSTNAME, wowHostname);
         envVars.put("EVSHIM_WINE", 1);
         envVars.put("EVSHIM_SHM_NAME", "controller-shm0");
+        // Some handhelds let Wine read /dev/input too, and the built-in pad would count twice. This looks for js* nodes only,
+        // which Android does not have; the virtual pad stays.
+        envVars.put("SDL_LINUX_JOYSTICK_CLASSIC", "1");
 
         if (container != null && container.isFasterExternalLoading()) {
             String ffpGameDir = null;
@@ -451,18 +456,23 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         app.gamenative.wow.debug.GameLog.launch(command, envVars);
         gameEnvironment = envVars.toStringArray();
-        return ProcessHelper.exec(command, envVars.toStringArray(), workingDir != null ? workingDir : rootDir, (status) -> {
-            synchronized (lock) {
-                SignalLog.log("the launched program, pid " + pid + ", ended: " + SignalLog.exitText(status));
-                pid = -1;
+        final int launch = ++launches;
+        return ProcessHelper.exec(command, envVars.toStringArray(), workingDir != null ? workingDir : rootDir, (status) -> guestExited(launch, status));
+    }
+
+    void guestExited(int launch, int status) {
+        synchronized (lock) {
+            // A program that outlived its session can end during the next one, whose pid and keepAlive these are now.
+            if (launch != launches) {
+                SignalLog.log("the program of an earlier launch ended: " + SignalLog.exitText(status));
+                return;
             }
-            Log.i("BionicProgramLauncherComponent", "Guest program exited with status " + status);
-            if (!environment.isWinetricksRunning()) {
-                PluviaApp.setKeepAlive(false);
-                if (terminationCallback != null)
-                    terminationCallback.call(status);
-            }
-        });
+            SignalLog.log("the launched program, pid " + pid + ", ended: " + SignalLog.exitText(status));
+            pid = -1;
+            if (!environment.isWinetricksRunning()) PluviaApp.setKeepAlive(false);
+        }
+        Log.i("BionicProgramLauncherComponent", "Guest program exited with status " + status);
+        if (!environment.isWinetricksRunning() && terminationCallback != null) terminationCallback.call(status);
     }
 
     @NonNull

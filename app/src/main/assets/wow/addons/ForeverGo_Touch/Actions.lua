@@ -221,7 +221,9 @@ function api.Macros()
 	return list
 end
 
--- Usable bag items (they have a use spell), one row per item with the total count.
+-- The worn trinkets, then the bag items, that have a use spell; a bag item once, with the total count. A trinket's entry is its inventory
+-- slot, so a button follows what is worn there.
+local TRINKETS = { 13, 14 }
 function api.Items()
 	local list, byId = {}, {}
 	local bags = C_Container
@@ -229,6 +231,15 @@ function api.Items()
 
 	local itemSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
 	local pickItem = (C_Item and C_Item.PickupItem) or PickupItem
+	for i, slot in ipairs(itemSpell and TRINKETS or {}) do
+		local id = GetInventoryItemID and GetInventoryItemID("player", slot)
+		if id and itemSpell(id) then
+			local label = (_G.INVTYPE_TRINKET or "Trinket") .. " " .. i
+			local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or label
+			-- Picked up by its number, as from the bags: the worn one would come off, and a drop on the world asks to destroy it.
+			list[#list + 1] = { key = "worn:" .. slot, name = name, icon = GetInventoryItemTexture("player", slot), worn = slot, item = id, section = label, sub = label, pick = function() pickItem(id) end }
+		end
+	end
 	for bag = 0, _G.NUM_BAG_SLOTS or 4 do
 		for slot = 1, bags.GetContainerNumSlots(bag) or 0 do
 			local info = bags.GetContainerItemInfo(bag, slot)
@@ -242,7 +253,7 @@ function api.Items()
 			end
 		end
 	end
-	for _, entry in ipairs(list) do entry.sub = "x" .. entry.count end
+	for _, entry in pairs(byId) do entry.sub = "x" .. entry.count end
 
 	return list
 end

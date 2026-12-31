@@ -15,7 +15,6 @@ import com.winlator.inputcontrols.ExternalController
 import com.winlator.inputcontrols.ExternalControllerBinding
 import com.winlator.inputcontrols.GamepadState
 import com.winlator.inputcontrols.JoyConSupport
-import com.winlator.math.Mathf
 import com.winlator.xserver.XServer
 import java.util.Timer
 import java.util.TimerTask
@@ -48,6 +47,11 @@ class PhysicalControllerHandler(
         private const val SCROLL_REPEAT_INTERVAL_MS = 90L
         private const val UNKNOWN_DEVICE_ID = -1
         private const val SEQUENCE_PRESS_MS = 80L
+        // A thumb resting at the edge of the dead zone would press its key again and again, so a held key lets go further in.
+        private const val STICK_KEY_RELEASE = 0.10f
+
+        /** Pad bindings and mouse moves follow the stick; keys and mouse buttons are only down or up. */
+        private fun followsStick(binding: Binding) = binding.isGamepad || binding.isMouseMove
     }
 
     private val TAG = "gncontrol"
@@ -60,7 +64,8 @@ class PhysicalControllerHandler(
     private val activeScrollBindings = mutableSetOf<Binding>()
     // track which axis keycodes are currently "pressed" so we only release on actual transitions.
     // accessed only from main thread (MotionEvent dispatch + Compose lifecycle), no sync needed.
-    private val activeAxisBindings = mutableSetOf<PhysicalInputSource>()
+    // With what each one pressed, so exactly that is let go.
+    private val activeAxisBindings = mutableMapOf<PhysicalInputSource, BindingCombo>()
     private val activeButtonBindings = mutableMapOf<PhysicalInputSource, BindingCombo>()
     private val activeTriggerBindings = mutableMapOf<PhysicalInputSource, BindingCombo>()
     private val activeSequenceTriggerBindings = mutableSetOf<PhysicalInputSource>()
@@ -73,23 +78,16 @@ class PhysicalControllerHandler(
         exceptSource: PhysicalInputSource? = null,
         deviceId: Int? = null,
     ) {
-        for (source in activeAxisBindings.toList()) {
+        for (source in activeAxisBindings.keys.toList()) {
             if (source == exceptSource || (deviceId != null && source.deviceId != deviceId)) continue
-            activeAxisBindings.remove(source)
-            val controller = profile?.getController(source.deviceId) ?: continue
-            controller.getControllerBinding(source.keyCode)
-                ?.let {
-                    handleInputEvent(
-                        it.bindingCombo,
-                        false,
-                        0f,
-                        fromMotion = true,
-                        sourceKeyCode = source.keyCode,
-                        sourceDeviceId = source.deviceId,
-                        sourceController = controller,
-                    )
-                }
+            releaseAxis(source)
         }
+    }
+
+    private fun releaseAxis(source: PhysicalInputSource) {
+        val combo = activeAxisBindings.remove(source) ?: return
+        val (deviceId, keyCode) = source
+        handleInputEvent(combo, false, 0f, fromMotion = true, sourceKeyCode = keyCode, sourceDeviceId = deviceId, sourceController = profile?.getController(deviceId))
     }
 
     private fun releaseActiveBindings(
@@ -401,69 +399,34 @@ class PhysicalControllerHandler(
             val positiveSource = PhysicalInputSource(deviceId, posKeyCode)
             val negativeSource = PhysicalInputSource(deviceId, negKeyCode)
 
-            if (Math.abs(values[i]) > ControlElement.STICK_DEAD_ZONE) {
-                val activeKey = ExternalControllerBinding.getKeyCodeForAxis(axes[i], Mathf.sign(values[i]))
-                val oppositeKey = if (activeKey == posKeyCode) negKeyCode else posKeyCode
-                val activeSource = if (activeKey == posKeyCode) positiveSource else negativeSource
-                val oppositeSource = if (activeKey == posKeyCode) negativeSource else positiveSource
+            val positivePushed = isPushed(positiveSource, values[i])
+            val negativePushed = isPushed(negativeSource, -values[i])
+            // Let go before pressing: both directions can drive the same axis.
+            if (!positivePushed) releaseAxis(positiveSource)
+            if (!negativePushed) releaseAxis(negativeSource)
+            if (positivePushed) pushAxis(positiveSource, values[i], controller)
+            if (negativePushed) pushAxis(negativeSource, values[i], controller)
+        }
+    }
 
-                val wasAlreadyActive = !activeAxisBindings.add(activeSource)
-                controller.getControllerBinding(activeKey)?.let {
-                    if (!it.bindingCombo.isSequence || !wasAlreadyActive) {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            true,
-                            values[i],
-                            fromMotion = true,
-                            sourceKeyCode = activeKey,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
-                // release opposite direction (if it was active)
-                if (activeAxisBindings.remove(oppositeSource)) {
-                    controller.getControllerBinding(oppositeKey)?.let {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            false,
-                            0f,
-                            fromMotion = true,
-                            sourceKeyCode = oppositeKey,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
-            } else {
-                // release both directions only if they were active
-                if (activeAxisBindings.remove(positiveSource)) {
-                    controller.getControllerBinding(posKeyCode)?.let {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            false,
-                            0f,
-                            fromMotion = true,
-                            sourceKeyCode = posKeyCode,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
-                if (activeAxisBindings.remove(negativeSource)) {
-                    controller.getControllerBinding(negKeyCode)?.let {
-                        handleInputEvent(
-                            it.bindingCombo,
-                            false,
-                            0f,
-                            fromMotion = true,
-                            sourceKeyCode = negKeyCode,
-                            sourceDeviceId = deviceId,
-                            sourceController = controller,
-                        )
-                    }
-                }
-            }
+    private fun isPushed(source: PhysicalInputSource, value: Float): Boolean {
+        val holdsKey = activeAxisBindings[source]?.bindings?.none(::followsStick) == true
+        return value > if (holdsKey) STICK_KEY_RELEASE else ControlElement.STICK_DEAD_ZONE
+    }
+
+    private fun pushAxis(source: PhysicalInputSource, value: Float, controller: ExternalController) {
+        val (deviceId, keyCode) = source
+        val combo = controller.getControllerBinding(keyCode)?.bindingCombo
+        val held = activeAxisBindings[source]
+        if (held != combo) releaseAxis(source)
+        if (combo == null) return
+        activeAxisBindings[source] = combo
+        if (held != combo) return handleInputEvent(combo, true, value, fromMotion = true, sourceKeyCode = keyCode, sourceDeviceId = deviceId, sourceController = controller)
+        if (combo.isSequence) return
+
+        // A held key is pressed once: every further press reaches the game as another one.
+        for (binding in combo.bindings) {
+            if (followsStick(binding)) handleInputEvent(binding, true, value, fromMotion = true, sourceKeyCode = keyCode, sourceDeviceId = deviceId, sourceController = controller)
         }
     }
 

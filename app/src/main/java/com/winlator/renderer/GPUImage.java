@@ -49,11 +49,8 @@ public class GPUImage extends NativeTexture {
         super.allocateTexture(width, height, null);
         if (hardwareBufferPtr != 0) {
             imageKHRPtr = createImageKHR(hardwareBufferPtr, textureId);
-            if (imageKHRPtr == 0) {
-                System.err.println("Error: Failed to create EGL image");
-                destroyHardwareBuffer(hardwareBufferPtr);
-                hardwareBufferPtr = 0;
-            }
+            // The buffer stays until destroy(), because the drawable still writes its pixels there.
+            if (imageKHRPtr == 0) System.err.println("Error: Failed to create EGL image");
         }
     }
 
@@ -112,6 +109,12 @@ public class GPUImage extends NativeTexture {
         }
     }
 
+    /** Ends the CPU's view and opens a new one, for a GPU whose drawing an open view may not show. Null when it can't be opened. */
+    public ByteBuffer reopen() {
+        if (hardwareBufferPtr != 0) virtualData = reopenHardwareBuffer(hardwareBufferPtr);
+        return virtualData;
+    }
+
     public int unlock() {
         if (hardwareBufferPtr != 0 && virtualData != null) {
             int fenceFd = unlockHardwareBuffer(hardwareBufferPtr);
@@ -128,6 +131,8 @@ public class GPUImage extends NativeTexture {
     private native void destroyHardwareBuffer(long hardwareBufferPtr);
 
     private native ByteBuffer lockHardwareBuffer(long hardwareBufferPtr);
+
+    private native ByteBuffer reopenHardwareBuffer(long hardwareBufferPtr);
 
     private native int unlockHardwareBuffer(long hardwareBufferPtr);
 

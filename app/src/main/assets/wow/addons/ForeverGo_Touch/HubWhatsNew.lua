@@ -5,6 +5,17 @@ if not (ns and ns.app) then return end
 -- seen once the page is opened (ns.db.whatsNewSeen); until then spec.badge() is true for the tab's "new" marker. A version
 -- with no items is never new.
 local NEWS = {
+	{ version = "0.7.0", date = "2026-12-30", items = {
+		"Fishing mode: play upright with one hand, with Fishing on the main button and more buttons for lures, food and your fishing gear. Turn it on in the app under Settings, Controls, Extra modes.",
+		"Virtual pad: the game above, an on-screen controller below. Turn it on in the same place.",
+		"Move the Quest box in Edit Mode, like the other boxes.",
+		"Party, raid and quests can have a box each: turn off Group party, raid and quests in one box on the Windows/HUD page.",
+		"Ghost Wolf and other spells that a talent changes should work from your buttons again.",
+		"A button follows its spell to a new rank. If you no longer have the spell, item or macro on it, a red message says so.",
+		"The trinkets you wear can go on a button.",
+		"Put the gear's menu in your order: hold an entry, then drag it.",
+		"Shamans: your totems have their own bar. Hold a totem to choose another one.",
+	} },
 	{ version = "0.6.0", date = "2026-12-26", items = {
 		"Grid layout: put every button where your thumbs reach. Choose Grid on the Layout page or in Edit Mode. Your wheel stays as it is.",
 		"The grid has up to 4 pages of spells. Make a button Sticky to keep its spell on every page.",

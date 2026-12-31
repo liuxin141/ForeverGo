@@ -20,7 +20,8 @@ class TurnipCatalogTest {
         assertEquals(listOf("Turnip-V32-RP6sched") + recent, names(GpuProfile.ADRENO_8XX))
         assertEquals(recent, names(GpuProfile.ADRENO_8XX, 16384))
         assertEquals(recent, names(GpuProfile.ADRENO_8XX, -1))
-        assertEquals(listOf("Rutabaga-26.10.10"), names(GpuProfile.ADRENO_85X))
+        assertEquals(listOf("Turnip-Banners-A8xx-20261223-r3", "Rutabaga-26.10.10", "Mesa Turnip v27.0.0-20261229-A8xx"), names(GpuProfile.ADRENO_85X))
+        assertEquals(listOf("Turnip-Banners-A8xx-20261223-r3-a845", "Turnip Gen8 V41"), names(GpuProfile.ADRENO_845))
         assertEquals(listOf("Turnip v27.0.0-R1", "Turnip v27.0.0-R4"), names(GpuProfile.ADRENO_740))
         assertEquals(names(GpuProfile.ADRENO_740), names(GpuProfile.ADRENO_750))
         // Other Adrenos run on the 740's settings, so they keep its builds too.
@@ -100,7 +101,7 @@ class TurnipCatalogTest {
         val path = System.getenv("FOREVERGO_DRIVER_FIXTURES")
         assumeTrue(!path.isNullOrBlank())
         val dir = temp.root
-        for (profile in listOf(GpuProfile.ADRENO_740, GpuProfile.ADRENO_8XX, GpuProfile.ADRENO_85X)) {
+        for (profile in listOf(GpuProfile.ADRENO_740, GpuProfile.ADRENO_8XX, GpuProfile.ADRENO_845, GpuProfile.ADRENO_85X)) {
             val builds = TurnipCatalog.options(profile, 4096)
             for (build in builds) {
                 val archive = File(path, build.url.substringAfterLast('/'))
@@ -118,7 +119,7 @@ class TurnipCatalogTest {
 
     @Test fun optionalLiveDownloadsMatchCatalogAndIssueReceipts() {
         assumeTrue(System.getenv("FOREVERGO_TEST_DRIVER_DOWNLOADS") == "1")
-        for (profile in listOf(GpuProfile.ADRENO_740, GpuProfile.ADRENO_8XX, GpuProfile.ADRENO_85X)) {
+        for (profile in listOf(GpuProfile.ADRENO_740, GpuProfile.ADRENO_8XX, GpuProfile.ADRENO_845, GpuProfile.ADRENO_85X)) {
             for (build in TurnipCatalog.options(profile, 4096)) {
                 val name = TurnipCatalog.download(temp.root, profile, build, 4096)
                 assertEquals(build.name, name)

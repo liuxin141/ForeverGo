@@ -196,6 +196,26 @@ class LsfgVkManagerConfigTest {
     }
 
     @Test
+    fun theLayerFromBeforeTheLibandroidFixIsReplacedOnce() {
+        val context = RuntimeEnvironment.getApplication()
+        val nativeLibs = File(container.rootDir, "native").apply { mkdirs() }
+        context.applicationInfo.nativeLibraryDir = nativeLibs.path
+        File(nativeLibs, "liblsfg-vk-layer.so").writeText("fixed")
+        val layer = File(container.rootDir, ".local/lib/liblsfg-vk-layer.so").apply { parentFile?.mkdirs() }
+        val layerDir = File(container.rootDir, ".local/share/vulkan/implicit_layer.d").apply { mkdirs() }
+        File(layerDir, "VkLayer_LS_frame_generation.json").writeText("{}")
+        File(layerDir, ".lsfg_vk_runtime_version").writeText("v1.3.3-android-arm64-v8a")
+        layer.writeText("old")
+
+        LsfgVkManager.ensureRuntimeInstalled(context, container)
+        assertEquals("fixed", layer.readText())
+
+        layer.writeText("kept")
+        LsfgVkManager.ensureRuntimeInstalled(context, container)
+        assertEquals("kept", layer.readText())
+    }
+
+    @Test
     fun theOtherEnginesRunInTheHostRendererWithoutTheDllOrTheLayer() {
         val context = RuntimeEnvironment.getApplication()
         val manifest = File(container.rootDir, ".local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json")

@@ -12,7 +12,7 @@ local LAUNCH = { feelTargeting = true, feelCamera = true, autoLoot = true, castO
 
 local PARENT = { oneWindow = "dockLeft", windowScale = "dockLeft", dim = "dockLeft", dimAlpha = "dim", bigClose = "dockLeft", winSideFit = "dockLeft" }
 for _, key in ipairs(WINDOWS) do PARENT[key] = "dockLeft" end
-for _, key in ipairs({ "hudTracker", "hudMinimap", "hudBuffs", "hudChat", "hudMicroMenu" }) do PARENT[key] = "hud" end
+for _, key in ipairs({ "hudTracker", "hudMinimap", "hudBuffs", "hudChat", "hudMicroMenu", "hudOneBox" }) do PARENT[key] = "hud" end
 PARENT.questBox, PARENT.combinedBags, PARENT.bagScale, PARENT.chatPreviewLines = "hudTracker", "bags", "bags", "chatPreview"
 
 local APP_ROWS = {
@@ -71,7 +71,7 @@ ns.Hub.AddPage("windows", { title = "Windows/HUD", icon = "Interface\\AddOns\\Fo
 		{ "Windows", "dockLeft", "oneWindow", "windowScale", "dim", "dimAlpha", "bigClose", "winSideFit", "itemMenu" },
 		{ "Which windows dock", unpack(WINDOWS) },
 		{ "Bags", "bags", "bagScale" },
-		{ "HUD", "hud", "hudTracker", "questBox", "hudMinimap", "hudBuffs", "hudChat", "hudMicroMenu", "hudHideBars", "hudUnitFrames" },
+		{ "HUD", "hud", "hudTracker", "questBox", "hudMinimap", "hudBuffs", "hudChat", "hudMicroMenu", "hudHideBars", "hudUnitFrames", "hudOneBox" },
 		{ "Chat", "chatPreview", "chatPreviewLines" },
 	})
 end })

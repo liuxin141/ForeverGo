@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import app.gamenative.BuildConfig
+import app.gamenative.R
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -189,11 +190,32 @@ object AppUpdater {
         }
     }
 
-    fun install(context: Context, apkFile: File) {
+    suspend fun install(context: Context, apkFile: File) {
         if (!canInstall(context)) {
             openInstallPermissionSettings(context)
             return
         }
+        check(!SelfInstaller.gameOpen) { context.getString(R.string.fw_storage_blocked_game) }
+        val installing = withContext(Dispatchers.IO) {
+            refuseOtherApp(context, apkFile)
+            GameBooster.isOn(context) && SelfInstaller.install(context, apkFile)
+        }
+        if (!installing) openInstaller(context, apkFile)
+    }
+
+    /**
+     * Android refuses an update of this app signed with another key, but its installer would offer an APK of another app as a new one.
+     * An unreadable file is left to the installer, which says what is wrong with it.
+     */
+    private fun refuseOtherApp(context: Context, apkFile: File) {
+        val name = context.packageManager.getPackageArchiveInfo(apkFile.path, 0)?.packageName ?: return
+        if (name == context.packageName) return
+
+        apkFile.delete()
+        error("The downloaded file is another app: $name")
+    }
+
+    internal fun openInstaller(context: Context, apkFile: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

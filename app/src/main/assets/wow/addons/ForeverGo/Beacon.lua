@@ -1,11 +1,12 @@
 local _, ns = ...
 if not ns.app then return end
--- 31 black/white cells along the bottom-left of the game frame, read back by the app's BeaconReader (layout: iteration2.md 4.6,
--- one payload cell more since bit 24). Payload bit n sits in cell n + 4 (0-based); the Lua index of a 0-based cell is cell + 1.
+-- What the app has to know, painted on the line at the bottom of the picture (Line.lua) and read back by the app's BeaconReader. 21 bytes,
+-- most significant bit first, three bits a pixel: 'G', version 3, four bytes of state (bit n of encode() is bit n % 8 of byte n / 8, bit 25
+-- says that the interface is on screen), the 11 bytes of payload(), and sums() of all that.
 -- The client runs Lua 5.1: no bit operators, so bits are plain arithmetic.
-local CELLS, CELL_PX, PAYLOAD = 31, 4, 25
+local PAYLOAD, UI, FIRST, CELLS, BYTES = 25, 11, 2, 56, 21
+local MAGIC, VERSION = 0x47, 3
 local DOCK_STEPS, HOVER_TICK = 63, 0.03
-local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ALERT_KIND = {
 	CHAT_MSG_WHISPER = 0, CHAT_MSG_BN_WHISPER = 0,
 	PARTY_INVITE_REQUEST = 1, TRADE_SHOW = 1,
@@ -13,22 +14,18 @@ local ALERT_KIND = {
 	RESURRECT_REQUEST = 3, CONFIRM_SUMMON = 3,
 }
 
-local beacon = CreateFrame("Frame", "ForeverywhereTouchBeacon", UIParent)
-beacon:SetFrameStrata("TOOLTIP")
-beacon:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
-
-local cells, painted = {}, {}
-for i = 1, CELLS do
-	cells[i] = beacon:CreateTexture(nil, "OVERLAY")
-	cells[i]:SetTexture(WHITE)
-end
+local show = ns.LineCells(FIRST, CELLS)
 
 local hover, bagsOpen, bookOpen = false, false, false
 local addonEdit, alertFlip, alertKind, pressFlip, errorFlip = false, false, 0, false, false
 local sampler
 
--- Touch only: a controller session only reads Blizzard frames, and not these.
-local function bagShown() return ns.Session() and #ns.BagsShown() > 0 end
+-- Touch only: a controller session only reads Blizzard frames, and not these. Allocation-free fast check for the 30 ms sampler.
+local function bagShown()
+	if not ns.Session() then return false end
+	if ns.AnyBagShown then return ns.AnyBagShown() end
+	return #ns.BagsShown() > 0
+end
 
 local function hoverNow()
 	local focus = (GetMouseFoci() or {})[1] or (GetMouseFocus and GetMouseFocus())
@@ -64,13 +61,7 @@ local function noPad()
 	return ok and type(ids) == "table" and #ids == 0
 end
 
--- One screen pixel in UIParent units (same factor as the PixelUtil math in ForeverControllerTweaks).
-local function pixel()
-	local _, height = GetPhysicalScreenSize()
-	return 768 / ((height > 0 and height or 768) * UIParent:GetEffectiveScale())
-end
-
--- Right edge of the left UI column (docked panel or bags) as 0..63, most significant bit first (cell 14 holds the high bit);
+-- Right edge of the left UI column (docked panel or bags) as 0..63, most significant bit first;
 -- 0 when nothing is open. The app treats a finger that lands left of it as a UI drag (spell pickup), never a camera turn.
 local function bagRight()
 	if not ns.Session() then return 0 end
@@ -105,8 +96,9 @@ local function dockValue()
 	return math.min(DOCK_STEPS, math.floor(right / width * DOCK_STEPS + 0.5))
 end
 
+local encodedBits = {}
 local function encode()
-	local bits, dock = {}, dockValue()
+	local bits, dock = encodedBits, dockValue()
 	local function put(bit, on) bits[bit] = on and 1 or 0 end
 
 	put(0, ns.Session())
@@ -128,7 +120,9 @@ local function encode()
 	put(18, alertKind % 2 == 1)
 	-- UI state, not combat: the main button's icon says "interact" (Context.lua: a soft interact in reach, or a lootable or
 	-- interactable target, native's rows 2-5), so the app puts the real Interact key over it.
-	put(19, (not ns.Wheel or ns.Wheel.Shown()) and (ns.Context and ns.Context.Kind() == "interact" or not ns.Context and select(2, pcall(UnitExists, "softinteract")) == true))
+	-- Fishing on the main button (Fishing.lua) wants a key too. The bit says nothing about the line or the bobber.
+	local kind = ns.Context and ns.Context.Kind()
+	put(19, (not ns.Wheel or ns.Wheel.Shown()) and (kind == "interact" or kind == "fishing" or not ns.Context and select(2, pcall(UnitExists, "softinteract")) == true))
 	put(20, ns.Hub and ns.Hub.IsOpen())
 	-- Hub edits not in SavedVariables yet (ns.Dirty). The app only logs it: closing the game always saves.
 	put(21, ns.IsDirty())
@@ -140,75 +134,43 @@ local function encode()
 	-- The mode changed since this UI load, or the voice button's Edit Mode saved: the app sends RELOAD (Core ns.reloadWanted).
 	put(24, ns.reloadWanted)
 
-	local ones = 0
-	for n = 0, PAYLOAD - 1 do ones = ones + bits[n] end
-
-	return bits, ones % 2
+	return bits
 end
 
--- Geometry only moves with the UI scale or display size (FWT_SCREEN); a refresh just recolours the cells that changed.
-local function layout()
-	local size = CELL_PX * pixel()
-	beacon:SetSize(CELLS * size, size)
-	for i = 1, CELLS do
-		cells[i]:SetSize(size, size)
-		cells[i]:SetPoint("BOTTOMLEFT", beacon, "BOTTOMLEFT", (i - 1) * size, 0)
-	end
-end
+-- A movie or a hidden interface takes UIParent off the screen, but not the line: without bit 25 the app reads no state, only payload().
+local shown = true
+local watching = false
 
-local function paint()
-	local bits, parity = encode()
-	local values = { 1, 0, 1, 1 }
-	for n = 0, PAYLOAD - 1 do values[n + 5] = bits[n] end
-	values[CELLS - 1], values[CELLS] = parity, 1
-
-	for i = 1, CELLS do
-		local v = values[i]
-		if painted[i] ~= v then
-			painted[i] = v
-			cells[i]:SetVertexColor(v, v, v)
-		end
-	end
-end
-
--- Strip v2 (slashplayed.md 3 and ideas 6 and 8): 48 colour cells right after the 31 above, 3 bits each (red, green and
--- blue fully on or off, so a 16-bit or dithered surface still reads). A frame is 18 bytes, most significant bit first:
--- 'G', version 2, seq, chunk index * 16 + chunk count, 12 payload bytes, Fletcher-16 over the 16 before it (sum2, sum1).
--- seq moves on whenever the message changes; a message over 12 bytes shows one chunk per frame.
--- The strip has no parent: a movie or cinematic hides UIParent, and the movie signal must stay on screen through it.
-local V2_CELLS, V2_CHUNK, V2_MAGIC, V2_VERSION = 48, 12, 0x47, 2
-local strip = CreateFrame("Frame", "ForeverGoBeaconV2")
-strip:SetFrameStrata("TOOLTIP")
-local stripCells, stripPainted = {}, {}
-for i = 1, V2_CELLS do
-	stripCells[i] = strip:CreateTexture(nil, "OVERLAY")
-	stripCells[i]:SetTexture(WHITE)
-end
-
-local message, seq, chunk, chunks, watching = "", 0, 0, 1, false
-
-local function fletcher(bytes)
+-- The sum of the sums and the sum, two bytes each. Never cut short: in a Fletcher-16 a dark byte and a lit one count the same, and a window
+-- over part of the line would pass.
+local function sums(bytes)
 	local a, b = 0, 0
 	for _, x in ipairs(bytes) do
-		a = (a + x) % 255
-		b = (b + a) % 255
+		a = a + x
+		b = b + a
 	end
 
-	return b, a
+	return math.floor(b / 256), b % 256, math.floor(a / 256), a % 256
 end
 
--- Cell values 0-7 (red * 4 + green * 2 + blue) of one frame; chunk is the payload slice, padded with zeros.
-local function frameCells(frameSeq, index, count, bytes)
-	local body = { V2_MAGIC, V2_VERSION, frameSeq % 256, index * 16 + count }
-	for n = 1, V2_CHUNK do body[4 + n] = bytes[n] or 0 end
-	body[17], body[18] = fletcher(body)
-
-	local bits = {}
-	for _, x in ipairs(body) do
-		for k = 7, 0, -1 do bits[#bits + 1] = math.floor(x / 2 ^ k) % 2 end
+-- Pixel values 0-7 (red * 4 + green * 2 + blue) of a message; three bytes are eight pixels.
+local function lineCells(bits, up, ui)
+	local bytes = { MAGIC, VERSION, 0, 0, 0, up and 2 or 0 }
+	for n = 0, PAYLOAD - 1 do
+		local at = 3 + math.floor(n / 8)
+		bytes[at] = bytes[at] + bits[n] * 2 ^ (n % 8)
 	end
+	for n = 1, UI do bytes[6 + n] = ui[n] or 0 end
+	bytes[18], bytes[19], bytes[20], bytes[21] = sums(bytes)
+
 	local out = {}
-	for i = 1, V2_CELLS do out[i] = bits[3 * i - 2] * 4 + bits[3 * i - 1] * 2 + bits[3 * i] end
+	for n = 0, BYTES / 3 - 1 do
+		local v = bytes[3 * n + 1] * 65536 + bytes[3 * n + 2] * 256 + bytes[3 * n + 3]
+		for k = 8, 1, -1 do
+			out[8 * n + k] = v % 8
+			v = math.floor(v / 8)
+		end
+	end
 
 	return out
 end
@@ -247,8 +209,14 @@ end
 -- Taps on the gear column's Quick Options since this UI load, 1 to 255 and round again; 0 is none yet. A count stays on screen until the
 -- next tap, so a skipped or torn frame loses none. The app opens its Quick Menu only when it sees the count go up by one.
 local menuTaps = 0
+-- The same for its Fishing mode.
+local fishingTaps = 0
+-- Haptics.lua's strong one: flips, as the press bit does.
+local strongFlip = false
 
--- One chunk. The focused field (2) has priority over the wheel's Use hit area (4). Movie is bit 0. Byte 10 is menuTaps.
+-- The focused field (2) has priority over the wheel's Use hit area (4). 8: the fishing mode's upright screen is up, 16: with the chat open.
+-- 32: strongFlip.
+-- Movie is bit 0. Byte 10 is menuTaps, 11 fishingTaps.
 local function payload()
 	local rect = typing() and boxBytes(focused())
 	local flag = rect and 2 or 0
@@ -256,80 +224,37 @@ local function payload()
 		rect = boxBytes(ns.Wheel.main, ns.Wheel.mainInsets)
 		if rect then flag = 4 end
 	end
-	local bytes = { (movie() and 1 or 0) + flag }
+	local bytes = { (movie() and 1 or 0) + flag + (ns.Fishing() and 8 or 0) + (ns.ChatOpen and ns.ChatOpen() and 16 or 0) + (strongFlip and 32 or 0) }
 	for n = 1, 8 do bytes[n + 1] = rect and rect[n] or 0 end
-	bytes[10] = menuTaps
+	bytes[10], bytes[11] = menuTaps, fishingTaps
 
 	return bytes
 end
 
-local function paintStrip()
-	local bytes = payload()
-	local key = table.concat(bytes, ",")
-	if key == message and chunks == 1 then return end
+local function paint() show(ns.Get("touch") and ns.Get("beacon") and lineCells(encode(), shown, payload()) or nil) end
 
-	if key ~= message then
-		message, seq, chunk = key, (seq + 1) % 256, 0
-		chunks = math.max(1, math.ceil(#bytes / V2_CHUNK))
-	end
-
-	local slice = {}
-	for n = 1, V2_CHUNK do slice[n] = bytes[chunk * V2_CHUNK + n] end
-	local values = frameCells(seq, chunk, chunks, slice)
-	for i = 1, V2_CELLS do
-		local v = values[i]
-		if stripPainted[i] ~= v then
-			stripPainted[i] = v
-			stripCells[i]:SetVertexColor(math.floor(v / 4), math.floor(v / 2) % 2, v % 2)
-		end
-	end
-end
-
+-- Without a parent, so it runs while a movie hides UIParent, and only then: the Escape dialog can change a movie or cinematic.
+local watcher = CreateFrame("Frame")
 local watchElapsed = 0
-local function stripTick(_, dt)
-	if chunks > 1 then
-		chunk = (chunk + 1) % chunks
-		paintStrip()
-	end
-	if not watching then return end
-
+local function watch(_, dt)
 	watchElapsed = watchElapsed + dt
 	if watchElapsed < HOVER_TICK then return end
 
 	watchElapsed = 0
 	watching = movieShown()
-	paintStrip()
-	if not (watching or chunks > 1) then strip:SetScript("OnUpdate", nil) end
-end
-
--- OnUpdate only while it has work: a multi-chunk message, or a movie or cinematic that the Escape dialog can change.
-local function arm() strip:SetScript("OnUpdate", (chunks > 1 or watching) and stripTick or nil) end
-
-local function stripLayout()
-	local _, height = GetPhysicalScreenSize()
-	local size = CELL_PX * 768 / (height > 0 and height or 768)
-	strip:SetSize(V2_CELLS * size, size)
-	strip:SetPoint("BOTTOMLEFT", nil, "BOTTOMLEFT", CELLS * size, 0)
-	for i = 1, V2_CELLS do
-		stripCells[i]:SetSize(size, size)
-		stripCells[i]:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", (i - 1) * size, 0)
-	end
-end
-
-local function refreshStrip()
-	paintStrip()
-	arm()
-	strip:SetShown(not not (ns.Get("touch") and ns.Get("beacon")))
+	paint()
+	if not watching then watcher:SetScript("OnUpdate", nil) end
 end
 
 local function refresh()
 	hover = ns.Session() and hoverNow() or false
 	bagsOpen, bookOpen = not not bagShown(), bookRight() > 0
 	paint()
-	beacon:SetShown(not not (ns.Get("touch") and ns.Get("beacon")))
 	sampler:SetShown(ns.Session())
-	refreshStrip()
+	watcher:SetScript("OnUpdate", watching and watch or nil)
 end
+
+local interface = CreateFrame("Frame", nil, UIParent)
 
 -- UIHOVER changes with the mouse, not with an event, and bags are read rather than hooked (an addon OnShow handler on a
 -- Blizzard frame taints the handlers after it): sample both while the touch session is live.
@@ -358,8 +283,18 @@ function ns.BeaconError()
 	refresh()
 end
 
+function ns.BeaconStrong()
+	strongFlip = not strongFlip
+	refresh()
+end
+
 function ns.BeaconMenu()
 	menuTaps = menuTaps % 255 + 1
+	refresh()
+end
+
+function ns.BeaconFishing()
+	fishingTaps = fishingTaps % 255 + 1
 	refresh()
 end
 
@@ -371,7 +306,7 @@ function ns.BeaconBits()
 	return table.concat(out)
 end
 
-ns.BeaconV2 = { Cells = frameCells, Payload = payload }
+ns.BeaconCells, ns.BeaconPayload = lineCells, payload
 -- ForeverGo_Touch hooks chat, Blizzard's Edit Mode and the hub with this and sets ns.beaconHooked. The core hooks nothing.
 ns.BeaconRefresh = refresh
 
@@ -381,7 +316,10 @@ local POLL_TICK = 0.2
 local poller = CreateFrame("Frame")
 local polled, typed, edited = 0, false, false
 poller:SetScript("OnUpdate", function(_, dt)
-	if ns.beaconHooked then return end
+	if ns.beaconHooked then
+		poller:SetScript("OnUpdate", nil)
+		return
+	end
 
 	polled = polled + dt
 	if polled < POLL_TICK then return end
@@ -395,15 +333,15 @@ poller:SetScript("OnUpdate", function(_, dt)
 end)
 
 ns.Listen("PLAYER_LOGIN", function()
-	layout()
-	stripLayout()
+	shown = interface:IsVisible()
+	interface:SetScript("OnShow", function() shown = true refresh() end)
+	interface:SetScript("OnHide", function() shown = false refresh() end)
 	refresh()
 end)
-
 ns.Listen("FWT_ENABLED", refresh)
 ns.Listen("FWT_DOCK_CHANGED", refresh)
 ns.Listen("FWT_SETTING", refresh)
-ns.Listen("FWT_SCREEN", function() layout(); stripLayout(); refresh() end)
+ns.Listen("FWT_SCREEN", refresh)
 ns.Listen("FWT_EDIT", function(on) addonEdit = not not on; refresh() end)
 ns.Listen("CURSOR_CHANGED", refresh)
 ns.Listen("PLAYER_SOFT_INTERACT_CHANGED", refresh)
@@ -412,10 +350,10 @@ ns.Listen("INPUT_DEVICE_INTERFACE_TRANSITION", refresh)
 ns.Listen("GAME_PAD_CONNECTED", refresh)
 ns.Listen("GAME_PAD_DISCONNECTED", refresh)
 for event, kind in pairs(ALERT_KIND) do ns.Listen(event, function() raise(kind) end) end
--- Blizzard shows its movie frames on these same events, maybe after us: the strip's own tick reads them from the next frame.
+-- Blizzard shows its movie frames on these same events, maybe after us: watch() reads them from the next frame.
 for _, event in ipairs({ "PLAY_MOVIE", "CINEMATIC_START", "STOP_MOVIE", "CINEMATIC_STOP" }) do
 	ns.Listen(event, function()
 		watching, watchElapsed = true, HOVER_TICK
-		refreshStrip()
+		refresh()
 	end)
 end

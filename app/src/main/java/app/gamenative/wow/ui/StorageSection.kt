@@ -69,6 +69,7 @@ import app.gamenative.wow.ui.components.FwSettingRow
 import app.gamenative.wow.ui.components.FwSwitchRow
 import app.gamenative.wow.ui.components.fwCard
 import app.gamenative.wow.ui.theme.Fw
+import com.winlator.core.AppUtils
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -336,6 +337,7 @@ private fun CopySection(
     val allowed = remember(resumes, picked, launcher.gamePath) {
         listOfNotNull(launcher.gamePath, picked?.folder?.path).all { StorageUtils.hasStoragePermission(context, it) }
     }
+    val needsRestart = remember(resumes, picked, allowed) { allowed && picked != null && InstallScanner.needsAppRestart(picked.folder.parentFile!!) }
 
     if (launcher.filesMissing) return Text(stringResource(R.string.fw_no_game_files_at_1_s, launcher.gamePath), style = Fw.Text)
 
@@ -362,7 +364,11 @@ private fun CopySection(
 
     if (blocked != null) WarningLine(stringResource(blocked))
 
-    if (allowed) {
+    if (needsRestart) {
+        Text(stringResource(R.string.fw_drive_needs_restart), style = Fw.Secondary)
+
+        FwButton(stringResource(R.string.fw_restart_app), { AppUtils.restartApplication(context) }, enabled = blocked == null)
+    } else if (allowed) {
         FwButton(stringResource(R.string.fw_storage_copy_button), { confirming = true }, enabled = blocked == null && !reading && picked != null)
     } else {
         Text(stringResource(R.string.fw_storage_needs_access), style = Fw.Secondary)

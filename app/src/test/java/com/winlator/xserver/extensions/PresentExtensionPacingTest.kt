@@ -26,6 +26,95 @@ class PresentExtensionPacingTest {
     }
 
     @Test
+    fun aLimitFitsWithinOnePercentOfWholeRefreshes() {
+        fun at(hz: Double, fps: Int) = PresentExtension.refreshesPerFrame(fps, (1e9 / hz).toLong())
+        assertEquals(listOf(4L, 3L, 2L, 1L), listOf(30, 40, 60, 120).map { at(119.88, it) })
+        assertEquals(2L, at(59.84, 30))
+        assertEquals("35 and 45 stay as they are", listOf(0L, 0L), listOf(35, 45).map { at(120.0, it) })
+        assertEquals("faster than the screen", 0L, at(60.0, 120))
+        assertEquals("not measured yet", 0L, PresentExtension.refreshesPerFrame(40, 0))
+        assertEquals(0L, at(120.0, 0))
+    }
+
+    /** What the drift does: the frames released on each vsync for a minute, as the pacer does it. */
+    private fun refreshesHeld(fps: Int, refreshNs: Long, steps: Boolean): Map<Long, Int> {
+        val refreshes = if (steps) PresentExtension.refreshesPerFrame(fps, refreshNs) else 0
+        val frameNs = if (refreshes > 0) refreshes * refreshNs else 1_000_000_000L / fps
+        val held = mutableListOf<Long>()
+        var next = 0L
+        var vsync = 1_000L
+        var released = 0L
+        while (held.size < fps * 60) {
+            // The game presents 2 ms after its buffer came back.
+            next = PresentExtension.computeNextIdleNs(next, vsync * refreshNs + 2_000_000L, vsync * refreshNs, frameNs, if (refreshes > 0) refreshNs else 0)
+            while (vsync * refreshNs < next - 700_000L) vsync++
+            if (released > 0) held += vsync - released
+            released = vsync
+        }
+        return held.groupingBy { it }.eachCount()
+    }
+
+    @Test
+    fun stepsOfWholeRefreshesHoldEveryFrameEquallyLong() {
+        val refreshNs = (1e9 / 59.84).toLong()
+        assertTrue("1 / limit drifts", refreshesHeld(30, refreshNs, steps = false).size > 1)
+        assertEquals(setOf(2L), refreshesHeld(30, refreshNs, steps = true).keys)
+        assertEquals("a limit that doesn't fit", refreshesHeld(35, 8_333_333L, steps = false), refreshesHeld(35, 8_333_333L, steps = true))
+    }
+
+    /** How long each frame at 40 fps is held, in ms, on a screen that goes from 120 Hz down to 40 after a second, as a frame rate vote makes it. */
+    private fun heldWhileTheScreenStepsDown(steps: Boolean): Map<Double, Int> {
+        val fast = (1e9 / 119.88).toLong()
+        val vsyncs = (1..120).map { it * fast }.let { it + (1..1_200).map { n -> it.last() + n * 3 * fast } }
+        val meter = PresentExtension.RefreshMeter()
+        val held = mutableListOf<Double>()
+        var next = 0L
+        var released = 0L
+        vsyncs.zipWithNext { before, vsync ->
+            meter.add(vsync - before)
+            if (vsync < next - 700_000L) return@zipWithNext
+            if (released > 0) held += Math.round((vsync - released) / 1e5) / 10.0
+            released = vsync
+            val refreshes = if (steps) PresentExtension.refreshesPerFrame(40, meter.refreshNs) else 0
+            val frameNs = if (refreshes > 0) refreshes * meter.refreshNs else 25_000_000L
+            next = PresentExtension.computeNextIdleNs(next, vsync + 2_000_000L, vsync, frameNs, if (refreshes > 0) meter.refreshNs else 0)
+        }
+        return held.groupingBy { it }.eachCount()
+    }
+
+    @Test
+    fun refreshStepsStayEvenWhenTheScreenStepsDown() {
+        val even = heldWhileTheScreenStepsDown(steps = true).filterKeys { it != 25.0 }
+        assertTrue("only the first frames, before the refresh time is known: $even", even.values.sum() <= 4)
+    }
+
+    @Test
+    fun theRefreshStepIsPutOnTheLastVsync() {
+        val refresh = 8_341_000L
+        val vsync = 1_000_000_000L
+        val off = vsync + 3 * refresh + 400_000L
+        assertEquals("a small error is gone", vsync + 6 * refresh, PresentExtension.computeNextIdleNs(off, vsync + 1_000_000L, vsync, 3 * refresh, refresh))
+        assertEquals("an old vsync says nothing", off + 3 * refresh, PresentExtension.computeNextIdleNs(off, vsync + 1_000_000L, vsync - 2_000_000_000L, 3 * refresh, refresh))
+        assertEquals("off is the plain step", off + 3 * refresh, PresentExtension.computeNextIdleNs(off, vsync + 1_000_000L, vsync, 3 * refresh, 0L))
+    }
+
+    @Test
+    fun theRefreshTimeIsMeasuredAndFollowsAnotherRate() {
+        val meter = PresentExtension.RefreshMeter()
+        repeat(7) { meter.add(8_340_000L) }
+        assertEquals("too few", 0L, meter.refreshNs)
+        meter.add(8_342_000L)
+        assertEquals(8_340_250L, meter.refreshNs)
+        meter.add(16_680_000L)
+        repeat(3) { meter.add(8_340_000L) }
+        assertEquals("a missed vsync changes nothing", 8_340_250L, meter.refreshNs)
+        repeat(8) { meter.add(16_700_000L) }
+        assertEquals(16_700_000L, meter.refreshNs)
+        repeat(1_000) { meter.add(16_700_000L) }
+        assertEquals(16_700_000L, meter.refreshNs)
+    }
+
+    @Test
     fun computeNextIdleNsFallsBackToNowWhenVsyncIsStaleOrUnseen() {
         val frame30Ns = 33_333_333L
         val now = 500_000_000L

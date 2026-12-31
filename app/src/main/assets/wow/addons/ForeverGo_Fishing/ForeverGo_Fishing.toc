@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: ForeverGo Fishing
+## Notes: ForeverGo's fishing mode: Fishing on the main button and a vibration on a bite. ForeverGo loads it when the mode is on in the app.
+## IconTexture: Interface\AddOns\ForeverGo\Crest
+## Version: 0.7.0
+## Dependencies: ForeverGo, ForeverGo_Touch
+## LoadOnDemand: 1
+
+Button.lua
+Bite.lua
+Row.lua
+Gear.lua
+Lure.lua
+Food.lua
+Again.lua
+Sound.lua
+Catches.lua
+Info.lua
+Page.lua

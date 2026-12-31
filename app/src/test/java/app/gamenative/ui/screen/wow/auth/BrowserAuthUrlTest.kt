@@ -112,6 +112,15 @@ class BrowserAuthUrlTest {
     }
 
     @Test
+    fun recognizesTheEmailAndPasswordSteps() {
+        val site = "https://eu.account.battle.net"
+        listOf("/login", "/login/", "/login/en-us", "/login/en-US/", "/login/password", "/login/en-us/password").forEach { assertTrue(it, BrowserAuthUrl.isEmailOrPasswordStep(site + it)) }
+        listOf("", "/", "/login/authenticator", "/login/en-us/authenticator", "/login/en-us/email-otp", "/login/authenticator/choose/sms", "/en-us/password").forEach { assertFalse(it, BrowserAuthUrl.isEmailOrPasswordStep(site + it)) }
+        assertFalse(BrowserAuthUrl.isEmailOrPasswordStep("https://accounts.google.com/login"))
+        assertFalse(BrowserAuthUrl.isEmailOrPasswordStep("https://discord.com/login/password"))
+    }
+
+    @Test
     fun capturesExactRedirectAndDecodesTicketOnce() {
         assertEquals("EU-ABC-123", BrowserAuthUrl.ticket("http://localhost:0/?ST=EU-ABC-123")?.decodeToString())
         assertEquals("token+value", BrowserAuthUrl.ticket("http://localhost:0/?ST=token%2Bvalue")?.decodeToString())
@@ -135,8 +144,8 @@ class BrowserAuthUrlTest {
     @Test
     fun describeGivesTheShapeOfARefusedAddressWithoutValues() {
         val shape = BrowserAuthUrl.describe("https://eu.example.com:8443/secret/path?ref=secret-value&ST=ticket-secret#frag")
-        assertEquals("https://eu.example.com:8443, a path, query names ref,ST, a fragment", shape)
-        assertEquals("http://localhost:0, no path, query names ST", BrowserAuthUrl.describe("http://localhost:0/?ST=ticket-secret"))
+        assertEquals("https://eu.example.com:8443, a path, a query, a fragment", shape)
+        assertEquals("http://localhost:0, no path, a query", BrowserAuthUrl.describe("http://localhost:0/?ST=ticket-secret"))
         assertEquals("intent: address", BrowserAuthUrl.describe("intent:secret#Intent;scheme=x;end"))
     }
 

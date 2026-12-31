@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fw_fishing_mode">釣りモード</string>
+    <string name="fw_fishing_mode_tip">クイックメニューと歯車メニューにボタンを追加します。縦画面で遊べ、メインボタンが釣りになります</string>
+    <string name="fw_fishing_mode_refused">ゲームを縦向きにできませんでした</string>
+    <string name="fw_fishing_warning">これはBlizzardの規約に違反する可能性があります。確かなことは分かりません。自己責任で使用してください。</string>
+    <string name="fw_fishing_ask">釣りモードをオンにしますか？</string>
+    <string name="fw_fishing_understand">リスクを理解し、責任を負います</string>
+    <string name="fw_fishing_turn_on">オンにする</string>
+    <string name="fw_fishing_start">釣りモードでゲームを開始</string>
+    <string name="fw_fishing_bite">当たりで振動</string>
+</resources>

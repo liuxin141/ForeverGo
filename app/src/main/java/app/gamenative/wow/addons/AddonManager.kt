@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -51,6 +52,8 @@ class AddonManager(
     private val providers: List<AddonProvider>,
     private val http: OkHttpClient,
     private val target: AddonTarget = AddonTarget.FOREVER,
+    /** While it says true no addon folder is written, moved or deleted; what was asked for ends with [GameRunning]. */
+    private val gameRunning: () -> Boolean = { false },
 ) {
     private companion object {
         const val DOWNLOAD_PREFIX = ".forevergo-download-"
@@ -63,6 +66,7 @@ class AddonManager(
     }
 
     private val lock = Mutex()
+    private var cleanedUp = false
     private val linker = AddonLinker(addonsDir, providers, target)
 
     /** What an install is doing, reported to the caller as it goes. */
@@ -92,8 +96,10 @@ class AddonManager(
 
     /** Every installed addon (database plus anything found on disk, linked where possible), with update state. */
     suspend fun installed(): List<AddonListing> {
-        withContext(Dispatchers.IO) { deleteLeftDownloads() }
-        val records = link(lock.withLock { syncDb() })
+        // Once is enough: only a killed app leaves any, and the list is read often, also while another app on this folder downloads.
+        if (!cleanedUp) withContext(Dispatchers.IO) { deleteLeftDownloads() }
+        cleanedUp = true
+        val records = link(lock.withLock { joinSameId(syncDb()) })
         val remotes = fetchRemotes(records)
         return records.map { record ->
             val toc = record.folders.firstNotNullOfOrNull { FlavorRules.pickToc(File(addonsDir, it), target) }
@@ -156,6 +162,7 @@ class AddonManager(
 
     /** Removes [addon] and every folder of it that no other installed addon lists. */
     suspend fun remove(addon: InstalledAddon): Unit = lock.withLock {
+        stopIfGameRuns()
         if (addon.bundled || addon.folders.any(::isBundledAddonFolder)) throw BundledAddonProtected()
         val records = syncDb()
         val record = records.firstOrNull { it.id == addon.id } ?: addon
@@ -204,6 +211,10 @@ class AddonManager(
         db.save(syncDb().map { if (it.id == addon.id) it.copy(suggestion = null, dismissed = true) else it })
     }
 
+    suspend fun setFavorite(addon: InstalledAddon, favorite: Boolean): Unit = lock.withLock {
+        db.save(syncDb().map { if (it.id == addon.id) it.copy(favorite = favorite) else it })
+    }
+
     /**
      * Installs the addons in a zip already on the device. They're recorded like addons copied in by hand, from their
      * TOCs; linking them (TOC project id, GitHub link, or a suggestion) happens when the list loads. A record whose
@@ -211,11 +222,13 @@ class AddonManager(
      * with the same id as an older record is folded into it, see [mergeSameId].
      */
     suspend fun installFromZip(zip: File): List<InstalledAddon> = lock.withLock {
-        val folders = withContext(Dispatchers.IO) { AddonArchive.install(zip, addonsDir) }.toSet()
+        val folders = withContext(Dispatchers.IO) { AddonArchive.install(zip, addonsDir, ::stopIfGameRuns) }.toSet()
         val records = db.load()
-        db.save(records.filterNot { folders.containsAll(it.folders) })
+        val (replaced, kept) = records.partition { folders.containsAll(it.folders) }
+        db.save(kept)
         val synced = syncDb()
-        val merged = mergeSameId(synced, folders)
+        val starred = replaced.filter { it.favorite }.flatMap { it.folders }.toSet()
+        val merged = mergeSameId(synced, folders).map { if (it.folders.any(starred::contains)) it.copy(favorite = true) else it }
         if (merged != synced) db.save(merged)
         syncDb().filter { record -> record.folders.any { it in folders } }
     }
@@ -238,7 +251,7 @@ class AddonManager(
             val stale = old.folders.filter { o -> o !in folders && newFolders.any { AddonArchive.isSuffixedCopy(o, it) } }
             stale.forEach { deleteFolder(it) }
             val outside = old.folders.filter { it !in stale && it !in folders }
-            if (outside.isEmpty() && news.size == 1) news.single() else old.copy(folders = (old.folders - stale.toSet() + newFolders).distinct())
+            if (outside.isEmpty() && news.size == 1) news.single().copy(favorite = old.favorite) else old.copy(folders = (old.folders - stale.toSet() + newFolders).distinct())
         }
         return records.filterNot { it in folded }.map { replacements[it.id] ?: it }
     }
@@ -405,8 +418,9 @@ class AddonManager(
         val kept = records - replaced.toSet()
         val owned = kept.flatMap { it.folders }.toSet() + newFolders
         replaced.flatMap { it.folders }.filter { it !in owned }.distinct().forEach { deleteFolder(it) }
-        db.save(kept + record)
-        return record
+        val saved = record.copy(favorite = replaced.any { it.favorite })
+        db.save(kept + saved)
+        return saved
     }
 
     /**
@@ -420,12 +434,16 @@ class AddonManager(
             withContext(Dispatchers.IO) { download(url, onStep, newDownload().also { zip = it }) }
             onStep(Step.Unpacking)
             return lock.withLock {
-                val folders = withContext(Dispatchers.IO) { AddonArchive.install(zip!!, addonsDir) }
-                record(folders)
+                // The launcher's scope ends when the game starts; folders swapped in by then still get their record.
+                withContext(Dispatchers.IO + NonCancellable) { record(AddonArchive.install(zip!!, addonsDir, ::stopIfGameRuns)) }
             }
         } finally {
             zip?.let(::discard)
         }
+    }
+
+    private fun stopIfGameRuns() {
+        if (gameRunning()) throw GameRunning()
     }
 
     private val downloadFolder get() = addonsDir.absoluteFile.parentFile ?: addonsDir
@@ -455,6 +473,7 @@ class AddonManager(
                 val buffer = ByteArray(64 * 1024)
                 var bytes = 0L
                 while (true) {
+                    stopIfGameRuns()
                     val read = input.read(buffer)
                     if (read < 0) break
                     out.write(buffer, 0, read)
@@ -489,6 +508,9 @@ class AddonManager(
         return scanned
     }
 
+    /** A folder deleted and later put back is scanned as an addon of its own with its old record's id; the list can't show one id twice. */
+    private fun joinSameId(records: List<InstalledAddon>) = AddonLinker.apply(records, emptyMap()).also { if (it != records) db.save(it) }
+
     private fun downloadHeaders(url: String): Headers =
         providers.filterIsInstance<CurseForgeProvider>().firstOrNull()?.cdnHeaders(url) ?: Headers.headersOf()
 
@@ -511,6 +533,9 @@ class AddonManager(
         null
     }
 }
+
+/** The game runs or is about to, so its addons stay as they are. */
+class GameRunning : IOException("WoW is running")
 
 /** The TOC's `## Notes` (or its enUS variant) without UI escape codes; the only description a local addon has. */
 internal fun tocNotes(toc: Toc?): String = (toc?.raw?.get("notes") ?: toc?.raw?.get("notes-enus"))?.let(TocParser::stripFormatting).orEmpty()

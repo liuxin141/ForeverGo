@@ -66,6 +66,8 @@ public class WinHandler {
     private final ExternalController[] extraControllers = new ExternalController[MAX_PLAYERS - 1];
     private MappedByteBuffer gamepadBuffer;
     private final TouchPadClaim touchPad = new TouchPadClaim();
+    private volatile boolean deckGamepadActive = false;
+    private final GamepadState deckGamepadState = new GamepadState();
     private static final short SERVER_PORT = 7947;
     private static final short CLIENT_PORT = 7946;
     private final ArrayDeque<Runnable> actions;
@@ -204,6 +206,20 @@ public class WinHandler {
         refreshControllerMappings(true);
     }
 
+    /**
+     * For a slot that changed on its own: ControllerManager assigns a reconnected controller only after a short wait. A refresh
+     * starts every controller from an idle state, so slots that already match are left alone and a held button stays held.
+     */
+    public void refreshChangedControllers() {
+        for (int slot = 0; slot < MAX_PLAYERS; slot++) {
+            InputDevice assigned = controllerManager.getAssignedDeviceForSlot(slot);
+            ExternalController controller = getControllerFromSlot(slot);
+            if ((assigned != null ? assigned.getId() : -1) == (controller != null ? controller.getDeviceId() : -1)) continue;
+            refreshControllerMappingsForHotplug();
+            return;
+        }
+    }
+
     private void refreshControllerMappings(boolean clearDisconnectedSlots) {
         Log.d(TAG, "Refreshing controller assignments from settings...");
         currentController = null;
@@ -221,7 +237,7 @@ public class WinHandler {
         } else {
             Log.i(TAG, "Player 1 has no assigned connected controller");
         }
-        setGamepadSlotConnected(0, touchPad.slotConnected(currentController != null, isVirtualGamepadActive()));
+        setGamepadSlotConnected(0, touchPad.slotConnected(currentController != null, isVirtualGamepadActive() || deckGamepadActive));
         // Initialize Extra Players (2, 3, 4)
         for (int i = 0; i < extraControllers.length; i++) {
             // Player 2 is slot 1, which corresponds to extraControllers[0]
@@ -289,7 +305,7 @@ public class WinHandler {
     }
 
     private boolean isVirtualGamepadSlot(int slot) {
-        return slot == 0 && (isVirtualGamepadActive() || touchPad.getClaimed());
+        return slot == 0 && (isVirtualGamepadActive() || deckGamepadActive || touchPad.getClaimed());
     }
 
     private boolean isVirtualGamepadActive() {
@@ -642,7 +658,9 @@ public class WinHandler {
                 if (!useVirtualGamepad && ((externalController = this.currentController) == null || !externalController.isConnected())) {
                     this.currentController = ExternalController.getController(0);
                 }
-                boolean enabled2 = this.currentController != null || useVirtualGamepad;
+                // The actions below run later, when a disconnect may have cleared the field.
+                final ExternalController gamepad = this.currentController;
+                boolean enabled2 = gamepad != null || useVirtualGamepad;
                 if (enabled2) {
                     switch (this.preferredInputApi) {
                         case DINPUT:
@@ -682,9 +700,9 @@ public class WinHandler {
                         this.sendData.rewind();
                         this.sendData.put((byte) RequestCodes.GET_GAMEPAD);
                         if (finalEnabled) {
-                            this.sendData.putInt(!useVirtualGamepad ? this.currentController.getDeviceId() : profile.id);
+                            this.sendData.putInt(!useVirtualGamepad ? gamepad.getDeviceId() : profile.id);
                             this.sendData.put(this.dinputMapperType);
-                            String originalName = (useVirtualGamepad ? profile.getName() : currentController.getName());
+                            String originalName = (useVirtualGamepad ? profile.getName() : gamepad.getName());
                             byte[] originalBytes = originalName.getBytes();
                             final int MAX_NAME_LENGTH = 54;
                             byte[] bytesToWrite;
@@ -715,9 +733,9 @@ public class WinHandler {
                     this.sendData.rewind();
                     this.sendData.put((byte) 8);
                     if (finalEnabled2) {
-                        this.sendData.putInt(!useVirtualGamepad ? this.currentController.getDeviceId() : profile.id);
+                        this.sendData.putInt(!useVirtualGamepad ? gamepad.getDeviceId() : profile.id);
                         this.sendData.put(this.dinputMapperType);
-                        byte[] bytes2 = (useVirtualGamepad ? profile.getName() : this.currentController.getName()).getBytes();
+                        byte[] bytes2 = (useVirtualGamepad ? profile.getName() : gamepad.getName()).getBytes();
                         this.sendData.putInt(bytes2.length);
                         this.sendData.put(bytes2);
                     } else {
@@ -732,7 +750,7 @@ public class WinHandler {
                 final int gamepadId = this.receiveData.getInt();
                 final ControlsProfile profile2 = inputControlsView.getProfile();
                 final boolean useVirtualGamepad2 = inputControlsView != null && profile2 != null && profile2.isVirtualGamepad();
-                ExternalController externalController2 = this.currentController;
+                final ExternalController externalController2 = this.currentController;
                 final boolean enabled3 = externalController2 != null || useVirtualGamepad2;
                 if (externalController2 != null && externalController2.getDeviceId() != gamepadId) {
                     this.currentController = null;
@@ -744,9 +762,9 @@ public class WinHandler {
                     if (enabled3) {
                         this.sendData.putInt(gamepadId);
                         if (useVirtualGamepad2) {
-                            inputControlsView.getProfile().getGamepadState().writeTo(this.sendData);
+                            profile2.getGamepadState().writeTo(this.sendData);
                         } else {
-                            this.currentController.state.writeTo(this.sendData);
+                            externalController2.state.writeTo(this.sendData);
                         }
                     }
                     sendPacket(port);
@@ -777,8 +795,15 @@ public class WinHandler {
     }
 
     public void start() {
+        // On its own: a phone that cannot look up its own name still needs the controller files below.
         try {
             this.localhost = InetAddress.getLocalHost();
+        } catch (UnknownHostException e) {
+            // IPv4 on purpose: the game side listens on 127.0.0.1, and Android's own loopback address is ::1.
+            this.localhost = new InetSocketAddress("127.0.0.1", SERVER_PORT).getAddress();
+        }
+
+        try {
             Context context = activity.getApplicationContext();
             File gamepadShmDir = new File(
                     context.getFilesDir(),
@@ -808,10 +833,6 @@ public class WinHandler {
             }
         } catch (IOException e) {
             Log.e("EVSHIM_HOST", "FATAL: Failed to create memory-mapped file(s).", e);
-            try {
-                this.localhost = InetAddress.getByName("127.0.0.1");
-            } catch (UnknownHostException e2) {
-            }
         }
         refreshControllerMappings();
         if (this.running) return;
@@ -862,6 +883,8 @@ public class WinHandler {
                         curSeq = WinHandler.waitForRumble(sl, lastSeq);
                         if (!running) break;
                         if (curSeq == lastSeq) {
+                            // Avoid a 100% CPU tight loop if a gamepad slot failed to map shared memory.
+                            Thread.sleep(50);
                             continue;
                         }
 
@@ -988,7 +1011,10 @@ public class WinHandler {
         }
         final ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
         final boolean useVirtualGamepad = isVirtualGamepadActive();
-        final boolean enabled = this.currentController != null || useVirtualGamepad;
+        // The actions run later on the send thread, when a disconnect may have cleared the field.
+        final ExternalController controller = this.currentController;
+        final boolean useDeckGamepad = deckGamepadActive;
+        final boolean enabled = controller != null || useVirtualGamepad || useDeckGamepad;
         Iterator<Integer> it = this.gamepadClients.iterator();
         while (it.hasNext()) {
             final int port = it.next().intValue();
@@ -997,11 +1023,18 @@ public class WinHandler {
                 sendData.put(RequestCodes.GET_GAMEPAD_STATE);
                 sendData.put((byte)(enabled ? 1 : 0));
                 if (enabled) {
-                    this.sendData.putInt(!useVirtualGamepad ? this.currentController.getDeviceId() : inputControlsView.getProfile().id);
-                    if (useVirtualGamepad) {
-                        inputControlsView.getProfile().getGamepadState().writeTo(sendData);
+                    if (useDeckGamepad) {
+                        this.sendData.putInt(1);
+                        synchronized (deckGamepadState) {
+                            deckGamepadState.writeTo(this.sendData);
+                        }
                     } else {
-                        this.currentController.state.writeTo(this.sendData);
+                        this.sendData.putInt(!useVirtualGamepad ? controller.getDeviceId() : profile.id);
+                        if (useVirtualGamepad) {
+                            profile.getGamepadState().writeTo(sendData);
+                        } else {
+                            controller.state.writeTo(this.sendData);
+                        }
                     }
                 }
                 sendPacket(port);
@@ -1052,7 +1085,7 @@ public class WinHandler {
                 Timber.d("WinHandler.onGenericMotionEvent: adopted controller %s(#%d)", adopted.getName(), adopted.getDeviceId());
             }
         }
-        if (externalController != null && externalController.getDeviceId() == event.getDeviceId() && (handled = this.currentController.updateStateFromMotionEvent(event))) {
+        if (externalController != null && externalController.getDeviceId() == event.getDeviceId() && (handled = externalController.updateStateFromMotionEvent(event))) {
             if (handled) {
                 sendGamepadState();
                 sendMemoryFileState();
@@ -1136,11 +1169,11 @@ public class WinHandler {
         if (externalController != null && externalController.getDeviceId() == event.getDeviceId() && event.getRepeatCount() == 0) {
             int action = event.getAction();
             if (action == KeyEvent.ACTION_DOWN) {
-                handled = this.currentController.updateStateFromKeyEvent(event);
+                handled = externalController.updateStateFromKeyEvent(event);
             } else if (action == KeyEvent.ACTION_UP) {
-                handled = this.currentController.updateStateFromKeyEvent(event);
+                handled = externalController.updateStateFromKeyEvent(event);
             }
-            sendMemoryFileState(this.currentController, buffer, 0);
+            sendMemoryFileState(externalController, buffer, 0);
             if (handled) {
                 sendGamepadState();
             }
@@ -1186,27 +1219,28 @@ public class WinHandler {
         buffer.putShort(OFF_LT, (short)lAxis);
         buffer.putShort(OFF_RT, (short)rAxis);
 
-        byte[] sdlButtons = new byte[15];
-        sdlButtons[0] = state.isPressed(0) ? (byte)1 : (byte)0;  // A
-        sdlButtons[1] = state.isPressed(1) ? (byte)1 : (byte)0;  // B
-        sdlButtons[2] = state.isPressed(2) ? (byte)1 : (byte)0;  // X
-        sdlButtons[3] = state.isPressed(3) ? (byte)1 : (byte)0;  // Y
-        sdlButtons[9] = state.isPressed(4) ? (byte)1 : (byte)0;  // Left Bumper
-        sdlButtons[10] = state.isPressed(5) ? (byte)1 : (byte)0; // Right Bumper
-        sdlButtons[4] = state.isPressed(6) ? (byte)1 : (byte)0;  // Select/Back
-        sdlButtons[6] = state.isPressed(7) ? (byte)1 : (byte)0;  // Start
-        sdlButtons[7] = state.isPressed(8) ? (byte)1 : (byte)0;  // Left Stick
-        sdlButtons[8] = state.isPressed(9) ? (byte)1 : (byte)0;  // Right Stick
-        sdlButtons[11] = state.dpad[0] ? (byte)1 : (byte)0;      // DPAD_UP
-        sdlButtons[12] = state.dpad[2] ? (byte)1 : (byte)0;      // DPAD_DOWN
-        sdlButtons[13] = state.dpad[3] ? (byte)1 : (byte)0;      // DPAD_LEFT
-        sdlButtons[14] = state.dpad[1] ? (byte)1 : (byte)0;      // DPAD_RIGHT
-        for (int i = 0; i < 15; i++) {
-            buffer.put(OFF_BTN + i, sdlButtons[i]);
-        }
+        writeGamepadButtons(buffer, state);
         buffer.put(OFF_HAT, (byte)0);
 
         notifyStateChanged(slot);
+    }
+
+    private static void writeGamepadButtons(MappedByteBuffer buffer, GamepadState state) {
+        buffer.put(OFF_BTN + 0, state.isPressed(0) ? (byte) 1 : 0);   // A
+        buffer.put(OFF_BTN + 1, state.isPressed(1) ? (byte) 1 : 0);   // B
+        buffer.put(OFF_BTN + 2, state.isPressed(2) ? (byte) 1 : 0);   // X
+        buffer.put(OFF_BTN + 3, state.isPressed(3) ? (byte) 1 : 0);   // Y
+        buffer.put(OFF_BTN + 4, state.isPressed(6) ? (byte) 1 : 0);   // Select/Back
+        buffer.put(OFF_BTN + 5, (byte) 0);
+        buffer.put(OFF_BTN + 6, state.isPressed(7) ? (byte) 1 : 0);   // Start
+        buffer.put(OFF_BTN + 7, state.isPressed(8) ? (byte) 1 : 0);   // Left Stick
+        buffer.put(OFF_BTN + 8, state.isPressed(9) ? (byte) 1 : 0);   // Right Stick
+        buffer.put(OFF_BTN + 9, state.isPressed(4) ? (byte) 1 : 0);   // Left Bumper
+        buffer.put(OFF_BTN + 10, state.isPressed(5) ? (byte) 1 : 0);  // Right Bumper
+        buffer.put(OFF_BTN + 11, state.dpad[0] ? (byte) 1 : 0);       // DPAD_UP
+        buffer.put(OFF_BTN + 12, state.dpad[2] ? (byte) 1 : 0);       // DPAD_DOWN
+        buffer.put(OFF_BTN + 13, state.dpad[3] ? (byte) 1 : 0);       // DPAD_LEFT
+        buffer.put(OFF_BTN + 14, state.dpad[1] ? (byte) 1 : 0);       // DPAD_RIGHT
     }
 
     public void sendVirtualGamepadState(GamepadState state, int slot) {
@@ -1235,26 +1269,8 @@ public class WinHandler {
         buffer.putShort(OFF_LT, (short) lAxis);
         buffer.putShort(OFF_RT, (short) rAxis);
 
-        // Buttons: 15 bytes starting at offset 16
-        byte[] sdlButtons = new byte[15];
-        sdlButtons[0]  = state.isPressed(0) ? (byte) 1 : 0;   // A
-        sdlButtons[1]  = state.isPressed(1) ? (byte) 1 : 0;   // B
-        sdlButtons[2]  = state.isPressed(2) ? (byte) 1 : 0;   // X
-        sdlButtons[3]  = state.isPressed(3) ? (byte) 1 : 0;   // Y
-        sdlButtons[9]  = state.isPressed(4) ? (byte) 1 : 0;   // LB
-        sdlButtons[10] = state.isPressed(5) ? (byte) 1 : 0;   // RB
-        sdlButtons[4]  = state.isPressed(6) ? (byte) 1 : 0;   // Back / Select
-        sdlButtons[6]  = state.isPressed(7) ? (byte) 1 : 0;   // Start
-        sdlButtons[7]  = state.isPressed(8) ? (byte) 1 : 0;   // L3
-        sdlButtons[8]  = state.isPressed(9) ? (byte) 1 : 0;   // R3
-        sdlButtons[11] = state.dpad[0] ? (byte) 1 : 0;        // Up
-        sdlButtons[12] = state.dpad[2] ? (byte) 1 : 0;        // Down
-        sdlButtons[13] = state.dpad[3] ? (byte) 1 : 0;        // Left
-        sdlButtons[14] = state.dpad[1] ? (byte) 1 : 0;        // Right
-
-        for (int i = 0; i < 15; i++) {
-            buffer.put(OFF_BTN + i, sdlButtons[i]);
-        }
+        // Buttons: 15 bytes starting at offset 16 (zero-allocation direct write)
+        writeGamepadButtons(buffer, state);
 
         // Hat at offset 31
         buffer.put(OFF_HAT, (byte) 0);
@@ -1290,5 +1306,36 @@ public class WinHandler {
     public void sendTouchStickState(GamepadState state) {
         touchPad.onStick(state.thumbLX, state.thumbLY);
         sendVirtualGamepadState(state, 0);
+    }
+
+    /** ForeverGo's Virtual pad mode: claims slot 0 immediately so WoW sees an Xbox controller on entry, and resets cleanly on exit. */
+    public void setVirtualDeckActive(boolean active) {
+        if (deckGamepadActive == active) return;
+        deckGamepadActive = active;
+        if (active) {
+            touchPad.claim();
+            synchronized (deckGamepadState) {
+                deckGamepadState.copy(new GamepadState());
+            }
+            setGamepadSlotConnected(0, true);
+            sendGamepadState();
+        } else {
+            GamepadState neutral = new GamepadState();
+            synchronized (deckGamepadState) {
+                deckGamepadState.copy(neutral);
+            }
+            sendVirtualGamepadState(neutral, 0);
+            sendGamepadState();
+        }
+    }
+
+    public void sendVirtualDeckState(GamepadState state) {
+        if (state == null) return;
+        touchPad.claim();
+        synchronized (deckGamepadState) {
+            deckGamepadState.copy(state);
+        }
+        sendVirtualGamepadState(state, 0);
+        sendGamepadState();
     }
 }

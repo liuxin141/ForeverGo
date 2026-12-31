@@ -35,6 +35,7 @@ MinimapCluster = { GetWidth = function() return 200 end }
 
 local handlers = {}
 local ns = {
+	Fishing = function() return false end,
 	Dirty = function() end,
 	Session = function() return true end,
 	app = {},
@@ -424,6 +425,14 @@ local function checkGrid(w, h)
 end
 checkGrid(1734, 768)
 checkGrid(1472, 652)
+-- A foldable opened: almost square, no room between the target and the minimap. SetScale refuses 0 and less.
+do
+	local old = ns.Screen
+	ns.Screen = function() return 852, 768 end
+	local open = ns.HudRects()
+	assert(open.buff.frameScale > 0 and open.debuff.frameScale > 0, "aura scale stays above 0 on a near-square screen")
+	ns.Screen = old
+end
 
 -- bar 1 reparent: hidden while wanted, parent restored after
 local parentOf = UIParent_
@@ -786,16 +795,19 @@ ns.flags.questBox = true
 assert(ns.TrackerBox() == clip, "no Quests module: the clip")
 ns.Quests = { frame = chromeFrame(nil) }
 assert(ns.TrackerBox() == ns.Quests.frame, "questBox on: tabs target the quest box")
--- Visible off on the quest box element hides the box (Place(nil)); on, it gets the tracker rect.
+-- The box gets the tracker rect, or its own place (Quests.Rect). Visible off: the tabs do not show it again.
 local placedRect, visible = "unset", true
 ns.Quests.Place = function(rect) placedRect = rect end
-ns.Place = function(id) return id == "quests" and { visible = visible } or nil end
+ns.Quests.Rect = function(rect) return rect end
+ns.Quests.Hidden = function() return not visible end
 fire("FWT_SCREEN")
 assert(type(placedRect) == "table" and placedRect.h > 0, "visible: the box gets the tracker rect")
 visible = false
 fire("FWT_SCREEN")
-assert(placedRect == nil, "Visible off: the box hides")
-ns.Place = nil
+assert(not ns.Quests.frame:IsShown(), "Visible off: the box stays hidden")
+ns.Quests.Rect = function() return { l = 1, t = 2, h = 3 } end
+fire("FWT_SCREEN")
+assert(placedRect.l == 1 and placedRect.h == 3, "a moved box: its own place")
 ns.flags.questBox, ns.Quests = nil, nil
 RegisterStateDriver, UnregisterStateDriver = nil, nil
 IsInGroup = nil

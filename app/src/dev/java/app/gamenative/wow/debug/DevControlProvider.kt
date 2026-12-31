@@ -12,6 +12,8 @@ import android.os.Looper
 import android.os.Process
 import app.gamenative.PluviaApp
 import app.gamenative.ui.screen.wow.CONTAINER_ID
+import app.gamenative.utils.AppUpdater
+import app.gamenative.utils.GameBooster
 import app.gamenative.utils.LsfgQuickMenuHelper
 import app.gamenative.utils.LsfgVkManager
 import app.gamenative.wow.FrameGenEngine
@@ -19,24 +21,34 @@ import app.gamenative.wow.FrameGeneration
 import com.winlator.container.ContainerManager
 import com.winlator.renderer.VulkanRenderer
 import com.winlator.renderer.lsfg.LosslessScaling
+import com.winlator.xserver.extensions.PresentExtension
 import java.io.File
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import timber.log.Timber
 
 /**
  * Dev builds only: `adb shell content call --uri content://<package>.control --method get|set [--arg name=value,...]` with
- * fg_engine=lsfg|zerofg|wfg, fg_multiplier=off|2|3|4, fg_spacing=even|off, frame_generation=on|off and debug_log=on|off. The answer is
+ * fg_engine=lsfg|zerofg|wfg, fg_multiplier=off|2|3|4, fg_spacing=even|off, limit_spacing=refresh|off, frame_generation=on|off and debug_log=on|off. The answer is
  * one JSON object under the key `json`, always with `ok` and, when that is false, `error`. The values are applied by the functions the
  * screens use.
+ *
+ * renderer_game_size=on|off and refresh_vote=on|off ([RendererSwitches.ALLOWED]) are trials of the renderer. They are stored, and used
+ * from the next game start.
  *
  * `--method mark` is the Quick Menu's Mark problem and answers with `mark`, its number. `--method report` makes the zip of Share debug
  * report, with every picture, and answers with `report`, its path for `adb pull`. Only the newest one is kept.
  *
- * `--method status --arg 'red|Comparing ZeroFG|3/8'` shows the owner what is going on ([DevStatusBox]): red, yellow or green,
- * a text without `|`, and how far it is if that is known. The box is there only during a test: repeat red and yellow at least every
- * 5 minutes, after 10 without one it goes. Green ends the test and a pause left from it, and is off after 10 seconds. `--arg off` hides it.
+ * `--method set --arg game_booster=on|off` marks the app as a game for Samsung's Game Booster, or takes the mark back. It needs an app
+ * that installed itself: `--method install` does that with the installed APK, `--method install --arg <path>` with a newer one, both
+ * the way the updater does. The app has to be on the screen, and Android asks to confirm.
+ *
+ * `--method status --arg 'red|Speed test|3/8|720'` shows the owner what is going on ([DevStatusBox]) in one line: red, yellow or green,
+ * a short text without `|`, and if known the step and the seconds the whole test still takes. The app counts those down, so no time goes
+ * into the text; `red|Speed test||720` has a time and no step. Without `--arg` it only answers, with `left_s` for the time. The box is
+ * there only during a test: repeat red and yellow at least every 5 minutes, after 10 without one it goes. Green ends the test and a pause left from it, and is off after 10 seconds. `--arg off` hides it.
  *
  * `--method test_state` answers `running`, `paused` or `ready` ([DevTest], the box's play/pause), also as the bundle's own
  * `test_state`. `--arg ready` asks the owner for a go and shows the box without a status too, `--arg running` starts without one. A
@@ -56,10 +68,11 @@ class DevControlProvider : ContentProvider() {
             when (method) {
                 "get" -> {}
                 "set" -> set(parse(arg))
-                "status" -> showStatus(arg.orEmpty())
+                "status" -> if (!arg.isNullOrBlank()) showStatus(arg)
                 "mark" -> answer.put("mark", mark())
                 "report" -> answer.put("report", report().path)
-                else -> refuse("unknown method '$method', use get, set, status, test_state, mark or report")
+                "install" -> install(arg)
+                else -> refuse("unknown method '$method', use get, set, status, test_state, mark, report or install")
             }
             null
         } catch (e: Refused) {
@@ -97,8 +110,12 @@ class DevControlProvider : ContentProvider() {
             .put(FG_ENGINE, FrameGeneration.engine(context).key)
             .put("fg_engine_running", container?.takeIf { DevScreens.quickMenu?.lsfg?.isAvailable == true && LsfgVkManager.multiplier(it) > 1 }?.let { LsfgVkManager.engine(it).key } ?: "none")
             .put(FG_SPACING, if (VulkanRenderer.isEvenFrameSpacing()) "even" else "off")
+            .put(LIMIT_SPACING, if (PresentExtension.isRefreshSteps()) "refresh" else "off")
             .put(DEBUG_LOG, if (DebugLog.isEnabled(context)) "on" else "off")
+            .put(GAME_BOOSTER, if (GameBooster.isOn(context)) "on" else "off")
+            .put("own_installer", GameBooster.isOwnInstaller(context))
             .put("status", DevStatus.load(context)?.json(System.currentTimeMillis()) ?: "off")
+            .apply { RendererSwitches.load(context).forEach { (name, value) -> put(name, value) } }
             .put(FG_MULTIPLIER, container?.let(LsfgVkManager::multiplier)?.let { if (it < 2) "off" else "$it" } ?: "none")
     }
 
@@ -118,10 +135,21 @@ class DevControlProvider : ContentProvider() {
         return zip.copyTo(File(folder, zip.name), overwrite = true)
     }
 
+    /** From the updater's folder, so Android's installer can read it too when the session fails. */
+    private fun install(arg: String?) {
+        val context = context!!
+        if (PluviaApp.xEnvironment != null) refuse("close the game first")
+        if (!AppUpdater.canInstall(context)) refuse("allow this app to install unknown apps in Android's settings first")
+        if (!GameBooster.isOn(context)) refuse("needs $GAME_BOOSTER=on and a Samsung phone")
+        val source = File(arg ?: context.applicationInfo.sourceDir)
+        val apk = source.copyTo(File(context.cacheDir, "updates/dev-install.apk"), overwrite = true)
+        runBlocking { AppUpdater.install(context, apk) }
+    }
+
     private fun showStatus(arg: String) {
         val context = context!!
         val status = try {
-            DevStatus.parse(arg, System.currentTimeMillis(), DevStatus.load(context))
+            DevStatus.parse(arg, System.currentTimeMillis())
         } catch (e: IllegalArgumentException) {
             refuse(e.message.orEmpty())
         }
@@ -167,8 +195,11 @@ class DevControlProvider : ContentProvider() {
         if (engine == FrameGenEngine.LSFG && !FrameGeneration.hasDll(context)) refuse("LSFG needs Lossless.dll, add it in Settings")
         if (engine != null && engine != FrameGenEngine.LSFG && !LosslessScaling.supportsFrameGeneration(context, engine.id)) refuse("this phone's driver doesn't support ${engine.label}")
 
+        RendererSwitches.save(context, wanted)
         onMain {
             wanted[FG_SPACING]?.let { VulkanRenderer.setEvenFrameSpacing(it == "even") }
+            wanted[LIMIT_SPACING]?.let { PresentExtension.setRefreshSteps(it == "refresh") }
+            wanted[GAME_BOOSTER]?.let { GameBooster.setOn(context, it == "on") }
             wanted[DEBUG_LOG]?.let { DebugLog.setEnabled(context, it == "on") }
             wanted[FRAME_GENERATION]?.let { FrameGeneration.setEnabled(context, it == "on") }
             if (running && menu != null) {
@@ -214,7 +245,9 @@ class DevControlProvider : ContentProvider() {
         const val FG_ENGINE = "fg_engine"
         const val FG_MULTIPLIER = "fg_multiplier"
         const val FG_SPACING = "fg_spacing"
+        const val LIMIT_SPACING = "limit_spacing"
         const val DEBUG_LOG = "debug_log"
+        const val GAME_BOOSTER = "game_booster"
         const val REPORTS = "dev-report"
         const val TEST_STATE = "test_state"
         val ALLOWED = mapOf(
@@ -222,7 +255,9 @@ class DevControlProvider : ContentProvider() {
             FG_ENGINE to FrameGenEngine.entries.map { it.key },
             FG_MULTIPLIER to listOf("off", "2", "3", "4"),
             FG_SPACING to listOf("even", "off"),
+            LIMIT_SPACING to listOf("refresh", "off"),
             DEBUG_LOG to listOf("on", "off"),
-        )
+            GAME_BOOSTER to listOf("on", "off"),
+        ) + RendererSwitches.ALLOWED
     }
 }

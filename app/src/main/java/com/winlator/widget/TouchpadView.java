@@ -26,9 +26,11 @@ import com.winlator.winhandler.WinHandler;
 import com.winlator.xserver.Pointer;
 import com.winlator.xserver.ScreenInfo;
 import com.winlator.xserver.XKeycode;
+import com.winlator.xserver.WindowManager;
 import com.winlator.xserver.XServer;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -218,6 +220,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     @Override
     protected void onDetachedFromWindow() {
+        xServer.windowManager.removeOnWindowModificationListener(screenListener);
         // Full cleanup on detach: cancels timers, refresh runnable, releases
         // any held drag/long-press/2F/3F-hold injections, and resets gesture
         // state. Avoids leaking pressed buttons/keys when the view is removed
@@ -319,6 +322,20 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         super.onSizeChanged(w, h, oldw, oldh);
         ScreenInfo screenInfo = this.xServer.screenInfo;
         updateXform(w, h, screenInfo.width, screenInfo.height);
+    }
+
+    /** The game's screen got another size inside this view. */
+    private final WindowManager.OnWindowModificationListener screenListener = new WindowManager.OnWindowModificationListener() {
+        @Override
+        public void onScreenResized(int width, int height) {
+            post(() -> updateXform(getWidth(), getHeight(), width, height));
+        }
+    };
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        xServer.windowManager.addOnWindowModificationListener(screenListener);
     }
 
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
@@ -2353,6 +2370,29 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         return result;
     }
 
+    private final EnumSet<Pointer.Button> capturedButtons = EnumSet.noneOf(Pointer.Button.class);
+
+    private void trackCapturedButton(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_BUTTON_PRESS && action != MotionEvent.ACTION_BUTTON_RELEASE) return;
+        int code = event.getActionButton();
+        Pointer.Button button = code == MotionEvent.BUTTON_PRIMARY ? Pointer.Button.BUTTON_LEFT
+                : code == MotionEvent.BUTTON_SECONDARY ? Pointer.Button.BUTTON_RIGHT
+                : code == MotionEvent.BUTTON_TERTIARY ? Pointer.Button.BUTTON_MIDDLE : null;
+        if (button == null) return;
+        if (action == MotionEvent.ACTION_BUTTON_PRESS) capturedButtons.add(button);
+        else capturedButtons.remove(button);
+    }
+
+    /** The release of a button still held never arrives once the capture is gone. */
+    @Override
+    public void onPointerCaptureChange(boolean hasCapture) {
+        super.onPointerCaptureChange(hasCapture);
+        if (hasCapture) return;
+        for (Pointer.Button button : capturedButtons) xServer.injectPointerButtonRelease(button);
+        capturedButtons.clear();
+    }
+
     @Override // android.view.View.OnCapturedPointerListener
     public boolean onCapturedPointer(View view, MotionEvent event) {
         if (event.isFromSource(InputDevice.SOURCE_TOUCHPAD)) {
@@ -2374,6 +2414,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             this.xServer.injectPointerMoveDelta(Mathf.roundPoint(dx), Mathf.roundPoint(dy));
             return true;
         }
+        trackCapturedButton(event);
         event.setSource(event.getSource() | InputDevice.SOURCE_MOUSE);
         return onExternalMouseEvent(event);
     }

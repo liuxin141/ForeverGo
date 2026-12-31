@@ -34,12 +34,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -47,6 +49,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -67,6 +70,7 @@ import app.gamenative.wow.touch.TouchOption
 import app.gamenative.wow.touch.TouchSettings
 import app.gamenative.wow.ui.theme.ForeverGoTheme
 import kotlinx.coroutines.test.TestScope
+import java.io.File
 import java.text.SimpleDateFormat
 import java.time.Duration
 import java.util.Date
@@ -235,6 +239,27 @@ open class SettingsScreenTest {
             systemBack()
             row(title).assertIsFocused()
         }
+    }
+
+    /** What the GPL and the MIT licence ask for: their text is in the app. The page shows the repository's own files, and Back goes to the page before. */
+    @Test
+    fun theLicenseTextsAreInTheApp() {
+        listOf("LICENSE", "THIRD_PARTY_NOTICES").forEach { name ->
+            assertEquals(File("../$name").readText(), context.assets.open(name).bufferedReader().use { it.readText() })
+        }
+
+        open("App")
+        row("Credits and licenses").performScrollTo().performClick()
+        listOf("We Have Phones", "DroidDeck").forEach { row(it).performScrollTo().assertExists() }
+        row("License texts").performScrollTo().performClick()
+        listOf("Copyright (c) 2026 ashmerra", "15. Disclaimer of Warranty.").forEach {
+            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(it, substring = true))
+            rule.onNodeWithText(it, substring = true).assertIsDisplayed()
+        }
+        systemBack()
+        row("We Have Phones").assertExists()
+        systemBack()
+        category("App").assertIsSelected()
     }
 
     @Test

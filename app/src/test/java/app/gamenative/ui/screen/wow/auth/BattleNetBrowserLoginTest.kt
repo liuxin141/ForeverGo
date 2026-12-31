@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
+import app.gamenative.wow.debug.DebugTimeline
 import app.gamenative.wow.product.GameAccounts
 import com.winlator.container.Container
 import org.junit.After
@@ -256,6 +257,25 @@ class BattleNetBrowserLoginTest {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("battle_net_browser_login", Context.MODE_PRIVATE).edit().clear().commit()
         return context
+    }
+
+    @Test
+    fun signInDetailsAreWrittenOnlyWhileDebugLogIsOn() {
+        val container = container("details")
+        BattleNetBrowserLogin.start(RuntimeEnvironment.getApplication(), container)
+        val log = File(container.rootDir.parentFile, "game/_forever_/Logs/BrowserLogin.log")
+        val leaveAndReturn = { listOf(false, true).forEach(BattleNetBrowserLogin::appVisible) }
+        leaveAndReturn()
+        assertFalse("detail:" in log.readText())
+
+        DebugTimeline.on = true
+        try {
+            leaveAndReturn()
+        } finally {
+            DebugTimeline.on = false
+        }
+        val text = log.readText()
+        assertTrue(text, "detail: the app was left" in text && "detail: the app was opened again after 0 s" in text)
     }
 
     private fun container(name: String): Container {

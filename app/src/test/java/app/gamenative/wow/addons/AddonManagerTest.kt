@@ -441,6 +441,35 @@ class AddonManagerTest {
     }
 
     @Test
+    fun aFavoriteStaysOneThroughAnUpdateAndAZip() = runBlocking {
+        val old = installedOnDisk(record("curseforge:9", listOf("Hello"), AddonFlavor.MAIN, SourceRef("curseforge", "9", "f1")))
+        installedOnDisk(record("curseforge:8", listOf("Other"), AddonFlavor.MAIN, SourceRef("curseforge", "8", "f1")))
+        manager().setFavorite(old, true)
+        assertEquals(listOf(true, false), db.load().map { it.favorite })
+
+        cf.addons = listOf(remote("curseforge", "9", "Hello", latest = mapOf(AddonFlavor.MAIN to file("f2", serveAddon("Hello")))))
+        assertTrue(manager().update(old).favorite)
+
+        manager().installFromZip(TestZips.write(File(root, "picked.zip"), TestZips.addon("Hello")))
+        assertEquals(setOf("Hello" to true, "Other" to false), db.load().map { it.name to it.favorite }.toSet())
+    }
+
+    @Test
+    fun whileTheGameRunsNoAddonFolderChanges() {
+        val old = installedOnDisk(record("curseforge:9", listOf("Hello"), AddonFlavor.MAIN, SourceRef("curseforge", "9", "f1")))
+        val before = File(addonsDir, "Hello/Hello.toc").readText()
+        cf.addons = listOf(remote("curseforge", "9", "Hello", latest = mapOf(AddonFlavor.MAIN to file("f2", serveAddon("Hello")))))
+        val zip = TestZips.write(File(root, "picked.zip"), TestZips.addon("Hello"))
+        val m = AddonManager(addonsDir, db, listOf(cf), OkHttpClient()) { true }
+        assertThrows(GameRunning::class.java) { runBlocking { m.update(old) } }
+        assertThrows(GameRunning::class.java) { runBlocking { m.remove(old) } }
+        assertThrows(GameRunning::class.java) { runBlocking { m.installFromZip(zip) } }
+        assertEquals(before, File(addonsDir, "Hello/Hello.toc").readText())
+        assertEquals(listOf(old), db.load())
+        assertEquals("nothing left behind", listOf("Hello"), addonsDir.list()!!.toList())
+    }
+
+    @Test
     fun installFromZipFileReplacesTheSameAddonInAnOldFolder() = runBlocking {
         val toc = "## Interface: 16001\n## Title: Foo\n## X-Curse-Project-ID: 123\n"
         // An earlier import installed Foo/Foo_Forever.toc as Foo_Forever.
@@ -526,6 +555,20 @@ class AddonManagerTest {
         assertTrue(ours.none { it.exists() })
         assertTrue(theirs.all { it.exists() })
         assertTrue(looksLikeOurs.isDirectory)
+    }
+
+    @Test
+    fun aFolderPutBackJoinsItsAddonAgain() = runBlocking {
+        fun part(name: String) = File(addonsDir, name).apply { mkdirs() }.resolve("$name.toc").writeText("## Title: $name\n## X-Curse-Project-ID: 3358\n")
+        part("DBM-Core")
+        part("DBM-GUI")
+        manager().installed()
+        File(addonsDir, "DBM-GUI").deleteRecursively()
+        assertEquals(listOf("DBM-Core"), manager().installed().single().installed!!.folders)
+
+        part("DBM-GUI")
+        assertEquals(setOf("DBM-Core", "DBM-GUI"), manager().installed().single().installed!!.folders.toSet())
+        assertEquals(1, db.load().size)
     }
 
     @Test

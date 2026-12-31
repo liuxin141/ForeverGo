@@ -29,10 +29,12 @@ class TouchHaptics(private val context: Context) {
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var previous: BeaconState? = null
+    private var previousUi: BeaconUi? = null
     private var unsubscribe: (() -> Unit)? = null
 
     fun start() {
         previous = TouchSession.beacon
+        previousUi = TouchSession.ui
         unsubscribe = TouchSession.listen { onBeacon() }
     }
 
@@ -48,6 +50,11 @@ class TouchHaptics(private val context: Context) {
         val pressed = flipped(previous, next) { it.press }
         val failed = flipped(previous, next) { it.error }
         previous = next
+        // Without a beacon the interface is loading, and its flips start over.
+        val ui = TouchSession.ui.takeIf { next != null }
+        val strong = strong(previousUi, ui)
+        previousUi = ui
+        if (strong && TouchSettings.bool(context, TouchOption.HAPTICS)) vibrator?.takeIf { it.hasVibrator() }?.vibrate(VibrationEffect.createOneShot(STRONG_MS, STRONG_LEVEL))
         view?.let { v ->
             if (pressed && SystemClock.uptimeMillis() - lastTickMs > ECHO_MS) v.post { v.tick(HapticFeedbackConstants.KEYBOARD_TAP) }
             if (failed) repeat(2) { i -> v.postDelayed({ v.tick(HapticFeedbackConstants.KEYBOARD_TAP) }, i * ERROR_GAP_MS) }
@@ -73,10 +80,16 @@ class TouchHaptics(private val context: Context) {
     companion object {
         private const val GAP_MS = 140L
 
+        // A press is a tick of a few ms. 250 ms at full strength (255) was too strong for the owner.
+        private const val STRONG_MS = 80L
+        private const val STRONG_LEVEL = 128
+
         private const val ERROR_GAP_MS = 90L
 
         /** Bit 22 flips on a touch press of one of the addon's buttons, bit 23 on a failed cast or a red error. */
         fun flipped(prev: BeaconState?, next: BeaconState?, bit: (BeaconState) -> Boolean) = prev != null && next != null && next.session && bit(next) != bit(prev)
+
+        fun strong(prev: BeaconUi?, next: BeaconUi?) = prev != null && next != null && prev.strong != next.strong
 
         /** No haptics on the first sample or outside a session: there is nothing to compare against. */
         fun buzzesFor(prev: BeaconState?, next: BeaconState?): List<Buzz> {

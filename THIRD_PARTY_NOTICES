@@ -347,11 +347,13 @@ Full license text: https://creativecommons.org/publicdomain/zero/1.0/
 **Source (upstream):** https://github.com/PancakeTAS/lsfg-vk
 **Source (Android port):** https://github.com/FrankBarretta/lsfg-vk-android
 **Source (GameNative fork):** https://github.com/GameNative/lsfg-vk-android
+**Version:** GameNative fork v1.0.5-android (commit d33caceb5e26cc6773834c00b4eb570ad4906272)
+**Local changes:** `tools/patches/lsfg-vk-delta-motion.patch`, which images the delta passes read; built by `tools/build_lsfg_layer.sh`
 **License:** MIT (upstream v1.0; relicensed GPL-3.0 post-v2.0.0-dev, commit 5bedd8d)
 
 A prebuilt version of lsfg-vk with Android-specific patches (AHardwareBuffer
 image sharing, TMPDIR support, Vortek compatibility) is included as a Vulkan
-implicit layer at `app/src/main/assets/lsfg_vk/android_arm64_v8a/liblsfg-vk-layer.so`.
+implicit layer at `app/src/main/jniLibs/arm64-v8a/liblsfg-vk-layer.so`.
 The layer intercepts `vkQueuePresentKHR` to generate interpolated frames using
 Optical Flow, driven by the user's own `Lossless.dll` (not redistributed).
 
@@ -545,12 +547,55 @@ assets/bundled_components. Source revision 58f2c55854bd48b18df756edb11f187af9cd2
 
 ## Vulkan wrappers
 
-Standard (wrapper.tzst) and GameNative (wrapper-gamenative-20261212.tzst)
+Standard (wrapper-20261204.tzst) and GameNative (wrapper-gamenative-20261212.tzst)
 are GameNative graphics archives from https://downloads.gamenative.app/graphics_driver/.
 The exact archive hashes are in tools/components.sha256. See https://github.com/GameNative/mesa
-and https://github.com/utkarshdalal/GameNative/pull/2615 for upstream changes.
+and https://github.com/utkarshdalal/GameNative/pull/2615 for upstream changes. The Android 17 start crash fix in
+libadrenotools.so and libhook_impl.so is https://github.com/utkarshdalal/GameNative/pull/2520 and
+https://github.com/utkarshdalal/GameNative/pull/2562 by utkarshdalal.
+Dev builds also carry wrapper-gamenative-20261227.1.tzst from the same place, unmodified. It was added to GameNative in
+https://github.com/utkarshdalal/GameNative/pull/2712 (commit f5e45520, GPL-3.0). Its libvulkan_wrapper.so is built from
+https://github.com/GameNative/mesa revision 30b241259c12d70b31ca97fb75ebc605c8e2531e (Mesa, MIT). Its hash is in
+tools/dev-components.sha256.
 Thanks to goldenpipes for the Pixel 9 Pro XL report and the GameNative wrapper
 and BCn configuration proposed in https://github.com/racha/ForeverGo/pull/2.
+
+## libadrenotools and liblinkernsbypass
+
+**Libraries:** libadrenotools, which loads a custom Adreno driver, and liblinkernsbypass, which it uses
+**Author:** Billy Laws
+**Source (upstream):** https://github.com/bylaws/libadrenotools and https://github.com/bylaws/liblinkernsbypass
+**Source (used here):** https://github.com/Pipetto-crypto/libadrenotools, commit 8483dfdaa2abf97ee89ad0e5f337e7b508550c6b, and
+https://github.com/Pipetto-crypto/liblinkernsbypass, commit b10d48548d608dfca38ffc449d0350335b2f3737
+**Local changes:** `tools/patches/linkernsbypass-bti-mprotect.patch` and `tools/patches/hook-impl-resolve-on-first-use.patch`
+
+They are built into `libextras.so` and `libvulkan_renderer.so`, and ship as `libhook_impl.so` and `libmain_hook.so`. The Vulkan
+wrapper archives above carry builds of their own. Both libraries have this licence:
+
+BSD 2-Clause License
+
+Copyright (c) 2021, Billy Laws
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Turnip V32 (patched)
 
@@ -593,3 +638,74 @@ tools/trim_proton_i386.py.
 
 Settings can download more Turnip builds when the player asks for one. They are not part of the APK. They come from
 https://github.com/StevenMXZ/Adreno-Tools-Drivers and https://github.com/arusiasotto/wow-forever-a840.
+
+Turnip-Banners-A8xx-20261223-r3, for the Adreno 850, comes from https://github.com/jaredgei/wow-forever-android (GPL-3.0),
+commit 2751f9345a7e993053cc8d4c6b8db00634322f10. jaredgei built it from Mesa 874418e5f7 (mostly MIT) with the Adreno 8xx patches of
+https://github.com/The412Banner/Banners-Turnip (GPL-3.0). The build script is tools/build_turnip_a850.sh in that commit, and the
+ZIP carries the licence texts. Turnip-Banners-A8xx-20261223-r3-a845, for the Adreno 845, is the same build with a chip entry added,
+from commit f1f941082c3e22240192edf8f8f2d82f87c91d52 with the script in that commit.
+
+Mesa Turnip v27.0.0-20261229-A8xx, for the Adreno 850, comes from https://github.com/The412Banner/Banners-Turnip (GPL-3.0),
+release v27.0.0-20261229. It is Mesa 44a9ebb (mostly MIT) with that repository's Adreno 8xx patches. The build script is
+build_turnip.sh at that tag.
+
+## We Have Phones
+
+These parts of ForeverGo are rebuilt from https://github.com/ashmerra/wehavephones (MIT), changed to fit this app:
+
+- `app/src/main/cpp/extras/gpu_image.c`: the extra buffer reference is released (commit 1e47fed7, by Danysh S).
+- `app/src/main/java/com/winlator/renderer/GPUImage.java`: the buffer stays when its EGL image fails (commit 6b95a1b6).
+- `app/src/main/java/com/winlator/xserver/extensions/PresentExtension.java`: the window keeps its texture when a new buffer fails
+  (commit 059f8ed5).
+- `Keyboard.java` and `requests/KeyboardRequests.java` in `app/src/main/java/com/winlator/xserver/`: the key table reply (commit 6b459ce,
+  by 0xBADBAC0N).
+- `app/src/main/java/app/gamenative/SessionCleanupJob.kt`: the job that ends leftover Wine processes (commit f94283e).
+
+MIT License
+
+Copyright (c) 2023 BrunoSX
+Copyright (c) 2026 ashmerra
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Changes from related GPL-3.0 projects
+
+ForeverGo is GPL-3.0 too, see `LICENSE`. These changes were taken over or rebuilt in 2026 and changed to fit this app.
+
+From GameNative, https://github.com/utkarshdalal/GameNative, beyond the code ForeverGo is based on:
+
+- utkarshdalal: pull requests 2520 (`libhook_impl.so`, with `tools/patches/hook-impl-resolve-on-first-use.patch`), 2228 (name lookups,
+  `gamenative_dns_v4mapped.c`), 2686 (reading the picture on PowerVR), 2434 (`HeatReader.kt`), 2212 (built-in controllers) and 2331 (pasting)
+- butilly: pull requests 2508, 2175 and 2162 (controller, `WinHandler.java`)
+- kudyk: pull request 2272 (`PhysicalControllerHandler.kt`)
+- tapionallanaire: pull request 2110 (mouse button releases, `InputDeviceManager.java`, `XClient.java`)
+- moi952: pull request 1997 (the end of an earlier game, `BionicProgramLauncherComponent.java`)
+- Lisallaroundus: pull request 2527 (USB drives, `InstallScanner.kt`)
+
+From DroidDeck, read at the mirror https://github.com/The412Banner/DroidDeck:
+
+- The412Banner: commit 41a46c1a (which motion the LSFG delta passes read, `app/src/main/cpp/lsfg/`, its test, and
+  `tools/patches/lsfg-vk-delta-motion.patch`). Its message credits Camille LaVey for reporting the fault.
+- MaxsTechReview: pull request 4994, commit 0617416f (`RegistryRepair.kt`)
+
+From gi4c0's wow-forever-android, https://github.com/gi4c0/wow-forever-android: commit 6ac53e0 (Caps Lock and Num Lock, `Keyboard.java`,
+`KeyboardRequests.java`).
+
+From jaredgei's wow-forever-android, https://github.com/jaredgei/wow-forever-android: pull request 114 by Bryan Furia (bryfur)
+(`GameBooster.kt`, `SelfInstaller.kt`).
