@@ -43,3 +43,9 @@ fun WowProduct.exeName(root: File): String? {
     fun has(name: String) = names.any { it.equals(name, ignoreCase = true) }
     return listOf(armExe, x64Exe).firstOrNull(::has)
 }
+
+/** True when the native ARM64 client executable is present, even if an x86_64 [x64Exe] is also there. */
+fun WowProduct.hasArmExe(root: File): Boolean {
+    val dir = File(root, flavorDir)
+    return dir.listFiles()?.any { it.name.equals(armExe, ignoreCase = true) } == true
+}

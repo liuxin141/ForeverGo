@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.kotlin.mock
 import java.io.File
 
 class WowClientDownloaderTest {
@@ -89,6 +90,31 @@ class WowClientDownloaderTest {
     fun readBuildInfo_returnsNullOnMissingFile() {
         val nonExistent = File(tempFolder.root, "does_not_exist")
         assertNull(WowClientDownloader.readBuildInfo(nonExistent))
+    }
+
+    @Test
+    fun ensureArmClient_isNoOpWhenArmBinaryPresent() {
+        val root = tempFolder.newFolder("arm_present")
+        val dir = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
+        File(dir, "Wow.exe").writeText("x64")
+        File(dir, "Wow-arm64.exe").writeText("arm")
+        // No .build.info: reaching the network path would throw, so a clean return proves the early exit.
+        WowClientDownloader.ensureArmClient(mock(), root, WowProduct.FOREVER) { _, _ -> }
+    }
+
+    @Test
+    fun ensureArmClient_triesToRepairWhenOnlyX64BinaryPresent() {
+        val root = tempFolder.newFolder("arm_missing")
+        val dir = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
+        File(dir, "Wow.exe").writeText("x64")
+        val threw = try {
+            WowClientDownloader.ensureArmClient(mock(), root, WowProduct.FOREVER) { _, _ -> }
+            false
+        } catch (e: IllegalStateException) {
+            // Without .build.info it cannot read the CDN metadata; a x64-only install must not be treated as complete.
+            e.message?.contains("Missing .build.info") == true
+        }
+        assertEquals(true, threw)
     }
 
     private val versions = listOf(

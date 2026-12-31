@@ -11,6 +11,7 @@ import app.gamenative.wow.product.GameRegion
 import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.WowProduct
 import app.gamenative.wow.product.clientArch
+import app.gamenative.wow.product.hasArmExe
 import app.gamenative.wow.product.detectProduct
 import app.gamenative.wow.tact.ArchiveIndex
 import app.gamenative.wow.tact.Blte
@@ -189,6 +190,37 @@ object WowClientDownloader {
                 ArchiveLocator(cdn, gameRoot, TactConfig.parse(String(cdn.require("config", row.getValue("CDN Key")))).getValue("archives"))
             },
             arch = archFor(gameRoot, product),
+            onProgress = onProgress,
+        )
+    }
+
+    /**
+     * Fetches the native ARM64 client executable for an install copied from an older x86_64 device that already has
+     * `Wow.exe` but no ARM64 binary. Uses the installed build's own CDN metadata, verifies each downloaded file's
+     * MD5, and leaves `.build.info` and the x86_64 executable untouched. No-op when the ARM64 client is present.
+     */
+    fun ensureArmClient(
+        context: Context,
+        gameRoot: File,
+        product: WowProduct,
+        onProgress: (String, Float) -> Unit,
+    ) {
+        if (product.hasArmExe(gameRoot)) return
+        val row = activeBuild(File(gameRoot, BUILD_INFO), product)
+        val cdn = Cdn(hosts = splitHosts(row.getValue("CDN Hosts")), path = row.getValue("CDN Path"))
+        onProgress(context.getString(R.string.fw_reading_build, row["Version"].orEmpty()), -1f)
+        syncClient(
+            context = context,
+            gameRoot = gameRoot,
+            product = product,
+            cdn = cdn,
+            buildConfig = TactConfig.parse(String(cdn.require("config", row.getValue("Build Key")))),
+            archives = lazy {
+                row["CDN Key"]?.let { key ->
+                    ArchiveLocator(cdn, gameRoot, TactConfig.parse(String(cdn.require("config", key))).getValue("archives"))
+                }
+            },
+            arch = PLATFORM_ARCH,
             onProgress = onProgress,
         )
     }

@@ -54,6 +54,22 @@ class WowProductTest {
         assertNull(WowProduct.FOREVER.exeName(root))
     }
 
+    @Test
+    fun hasArmExe_detectsMissingArmBinaryWhenOnlyX64Exists() {
+        val root = Files.createTempDirectory("product").toFile()
+        val dir = File(root, WowProduct.FOREVER.flavorDir).apply { mkdirs() }
+        assertNull(WowProduct.FOREVER.exeName(root))
+        assertEquals(false, WowProduct.FOREVER.hasArmExe(root))
+
+        File(dir, "Wow.exe").writeText("x64")
+        assertEquals("Wow.exe", WowProduct.FOREVER.exeName(root))
+        assertEquals(false, WowProduct.FOREVER.hasArmExe(root))
+
+        File(dir, "Wow-ARM64.exe").writeText("arm")
+        assertEquals("Wow-ARM64.exe", WowProduct.FOREVER.exeName(root))
+        assertEquals(true, WowProduct.FOREVER.hasArmExe(root))
+    }
+
     /**
      * A folder installed for the US and then switched to China still says `us` in `.build.info`: the install's Branch
      * is not rewritten by a region change. All regions now use the ARM64 client, so a bundled ARM64 binary is always

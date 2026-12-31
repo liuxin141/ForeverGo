@@ -41,6 +41,7 @@ import app.gamenative.wow.probePanVk
 import app.gamenative.wow.product.GameRegion
 import app.gamenative.wow.product.GameRegions
 import app.gamenative.wow.product.exeName
+import app.gamenative.wow.product.hasArmExe
 import app.gamenative.wow.product.RenderSize
 import app.gamenative.wow.product.RenderSizes
 import app.gamenative.wow.product.TouchModes
@@ -445,6 +446,17 @@ internal suspend fun prepareLaunch(
         } catch (e: Exception) {
             if (product.exeName(gameRoot) == null) throw IllegalStateException("Couldn't download ${product.armExe} or ${product.x64Exe}: ${e.message}", e)
             Timber.w(e, "Client update check failed, launching the existing client")
+        }
+    }
+    // A game folder copied from an x86_64 device has Wow.exe but no ARM64 client. Since exeName() accepts
+    // Wow.exe, the normal download check above is skipped; fill in just the ARM64 binary before launching.
+    if (!product.hasArmExe(gameRoot)) {
+        try {
+            WowClientDownloader.ensureArmClient(context, gameRoot, product, onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "Couldn't download ${product.armExe}, launching the existing client")
         }
     }
 
